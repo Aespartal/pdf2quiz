@@ -1,11 +1,15 @@
 import { ArrowLeft, BookOpenCheck, LockKeyhole, RotateCcw } from 'lucide-react'
 import type { Exam } from '../domain/exam'
 import type { QuizAnswer } from '../domain/quiz'
+import type { StudyMode } from '../domain/studyProgress'
 import type { FailedQuestion } from '../services/storageService'
 
 type ResultsSummaryProps = {
   exam: Exam
   answers: readonly QuizAnswer[]
+  questionCount: number
+  mode: StudyMode
+  didTimeExpire: boolean
   history: FailedQuestion[]
   storageError: string | null
   onRestart: () => void
@@ -15,6 +19,9 @@ type ResultsSummaryProps = {
 export function ResultsSummary({
   exam,
   answers,
+  questionCount,
+  mode,
+  didTimeExpire,
   history,
   storageError,
   onRestart,
@@ -22,7 +29,8 @@ export function ResultsSummary({
 }: ResultsSummaryProps) {
   const correctCount = answers.filter((answer) => answer.correct).length
   const failedAnswers = answers.filter((answer) => !answer.correct)
-  const score = answers.length === 0 ? 0 : Math.round((correctCount / answers.length) * 100)
+  const unansweredCount = Math.max(0, questionCount - answers.length)
+  const score = questionCount === 0 ? 0 : Math.round((correctCount / questionCount) * 100)
 
   return (
     <main className="app-shell">
@@ -35,15 +43,23 @@ export function ResultsSummary({
       </header>
 
       <section className="results-layout" aria-labelledby="results-title">
-        <p className="eyebrow"><span className="eyebrow-line" /> RESULTADOS / PRÁCTICA</p>
+        <p className="eyebrow">
+          <span className="eyebrow-line" /> RESULTADOS / {mode === 'exam' ? 'SIMULACRO' : 'PRÁCTICA'}
+        </p>
         <h1 id="results-title">Sesión completada.</h1>
         <p className="results-exam-title">{exam.title}</p>
+        {didTimeExpire && (
+          <p className="timer-expired-message" role="status">
+            Se agotó el tiempo; el simulacro se entregó automáticamente y las preguntas restantes se marcaron para repasar.
+          </p>
+        )}
 
         <div className="results-score">
           <strong>{score}%</strong>
           <div>
-            <span>{correctCount} de {answers.length} acertadas</span>
+            <span>{correctCount} de {questionCount} acertadas</span>
             <span>{failedAnswers.length} para repasar</span>
+            {unansweredCount > 0 && <span>{unansweredCount} sin responder</span>}
           </div>
         </div>
 
@@ -53,7 +69,9 @@ export function ResultsSummary({
           <p className="storage-message" role="status">
             {failedAnswers.length > 0
               ? `Historial local actualizado · ${history.length} preguntas falladas guardadas`
-              : 'No hay preguntas falladas que guardar en esta sesión.'}
+              : unansweredCount > 0
+                ? 'Las preguntas sin responder no se han marcado como falladas.'
+                : 'No hay preguntas falladas que guardar en esta sesión.'}
           </p>
         )}
 
@@ -63,10 +81,23 @@ export function ResultsSummary({
             <ul>
               {failedAnswers.map((answer) => {
                 const question = exam.questions.find((item) => item.id === answer.questionId)
+                const correctOptions = question
+                  ? question.options
+                    .filter((option) => question.correct_answers.includes(option.id))
+                    .map((option) => `${option.id}. ${option.text}`)
+                  : []
                 return (
                   <li key={answer.questionId}>
                     <strong>QUESTION {answer.questionNumber}</strong>
                     <p>{question?.prompt}</p>
+                    {mode === 'exam' && question && (
+                      <div className="exam-review-answer">
+                        {correctOptions.length > 0 && (
+                          <p><strong>Respuesta correcta:</strong> {correctOptions.join(' · ')}</p>
+                        )}
+                        {question.explanation && <p>{question.explanation}</p>}
+                      </div>
+                    )}
                   </li>
                 )
               })}
@@ -76,7 +107,8 @@ export function ResultsSummary({
 
         <div className="results-actions">
           <button className="primary-button" type="button" onClick={onRestart}>
-            <RotateCcw size={15} /> Practicar otra vez
+            <RotateCcw size={15} />
+            {mode === 'exam' ? 'Repetir simulacro' : 'Practicar otra vez'}
           </button>
           <button className="secondary-button" type="button" onClick={onReturn}>
             <ArrowLeft size={15} /> Volver al examen

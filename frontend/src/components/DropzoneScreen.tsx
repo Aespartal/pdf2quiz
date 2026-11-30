@@ -23,6 +23,7 @@ type DropzoneScreenProps = {
   onSelect: (candidate: ExamCandidate) => void
   onReset: () => void
   onStartPractice: (exam: Exam) => void
+  cacheError: string | null
 }
 
 export function DropzoneScreen({
@@ -31,6 +32,7 @@ export function DropzoneScreen({
   onSelect,
   onReset,
   onStartPractice,
+  cacheError,
 }: DropzoneScreenProps) {
   const [isDragging, setIsDragging] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -105,6 +107,8 @@ export function DropzoneScreen({
               event.currentTarget.value = ''
             }}
           />
+
+          {cacheError && <p className="storage-message" role="alert">{cacheError}</p>}
 
           {state.status === 'processing' ? (
             <div className="progress-state" aria-live="polite" aria-busy="true">

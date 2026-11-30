@@ -1,7 +1,8 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { Exam } from '../domain/exam'
 import type { ParseProgress, ParseStats } from '../domain/parseResult'
 import { parsePdfFile } from '../services/pdfParser'
+import { readLastExam, saveLastExam } from '../services/storageService'
 import { validateExam } from '../domain/exam'
 
 export type ExamCandidate = {
@@ -30,6 +31,38 @@ const isSupportedFile = (file: File): boolean => /\.(pdf|json)$/i.test(file.name
 
 export function useExamLoader() {
   const [state, setState] = useState<ExamLoaderState>({ status: 'idle' })
+  const [restoredExam, setRestoredExam] = useState<Exam | null>(null)
+  const [isRestoringLastExam, setIsRestoringLastExam] = useState(true)
+  const [cacheError, setCacheError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    const restoreLastExam = async () => {
+      try {
+        const exam = await readLastExam()
+        if (!cancelled) setRestoredExam(exam)
+      } catch (error) {
+        if (!cancelled) {
+          setCacheError(error instanceof Error ? error.message : 'No se pudo recuperar el examen guardado.')
+        }
+      } finally {
+        if (!cancelled) setIsRestoringLastExam(false)
+      }
+    }
+    void restoreLastExam()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const cacheExam = useCallback(async (exam: Exam) => {
+    try {
+      await saveLastExam(exam)
+      setCacheError(null)
+    } catch (error) {
+      setCacheError(error instanceof Error ? error.message : 'No se pudo guardar el examen para reanudarlo.')
+    }
+  }, [])
 
   const loadFiles = useCallback(async (inputFiles: FileList | File[]) => {
     const files = Array.from(inputFiles).filter(isSupportedFile)
@@ -102,21 +135,31 @@ export function useExamLoader() {
         message: errors[0] ?? 'No se pudo abrir ningún examen de los archivos seleccionados.',
       })
     } else if (candidates.length === 1) {
+      await cacheExam(candidates[0].exam)
       setState({ status: 'ready', candidate: candidates[0], errors })
     } else {
       setState({ status: 'selecting', candidates, errors })
     }
-  }, [])
+  }, [cacheExam])
 
-  const selectCandidate = useCallback((candidate: ExamCandidate) => {
+  const selectCandidate = useCallback(async (candidate: ExamCandidate) => {
+    await cacheExam(candidate.exam)
     setState((current) => ({
       status: 'ready',
       candidate,
       errors: current.status === 'selecting' ? current.errors : [],
     }))
-  }, [])
+  }, [cacheExam])
 
   const reset = useCallback(() => setState({ status: 'idle' }), [])
 
-  return { state, loadFiles, selectCandidate, reset }
+  return {
+    state,
+    loadFiles,
+    selectCandidate,
+    reset,
+    restoredExam,
+    isRestoringLastExam,
+    cacheError,
+  }
 }

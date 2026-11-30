@@ -12,7 +12,8 @@ Convert IT certification exam PDFs (VCE / PassLeader formats) into an interactiv
 - **Two Study Modes:**
   - **Practice Mode:** Instant feedback after every answer with detailed explanations.
   - **Exam Simulation Mode:** Configurable countdown timer, free navigation grid, question flagging, and scaled scoring (0–1000 scale, 700 passing threshold).
-- **Persistent Mistake Tracking:** Automatically tracks missed questions in `localStorage` per exam file so you can drill weak areas until mastered.
+- **Daily Progressive Study:** Build 10/20/30/60-question batches from unseen questions or a review of failed and flagged items; mastered questions leave the pending queue.
+- **Resumable Sessions:** Per-exam progress and in-flight answers persist in `localStorage`; the last imported exam is cached in IndexedDB so you can continue after reopening the app.
 
 ---
 
