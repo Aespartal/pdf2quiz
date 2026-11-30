@@ -29,6 +29,8 @@ El repaso distribuye las preguntas en tres niveles: una respuesta incorrecta vue
 
 El parser PDF del navegador y el CLI Python pueden producir `interaction` para preguntas `drag-drop` de tipo `order` o `match`. El reproductor permite asignar elementos a destinos mediante arrastrar o seleccionándolos con clic/toque y teclado; las colocaciones se guardan en la sesión y se incluyen en el QR. Ambos parsers convierten secuencias completas `Step N:` y correspondencias `Box N:` alineadas con requisitos en viñetas. Las preguntas ambiguas siguen siendo visuales y generan una advertencia. Para las preguntas convertidas se oculta la imagen.
 
+Después de desplegar cambios en las reglas de análisis, vuelve a importar el PDF original para regenerar el examen; la aplicación puede restaurar una versión analizada anteriormente desde su caché local.
+
 ## PDF y despliegue
 
 El worker de PDF.js se empaqueta como recurso de Vite y se carga solo al importar un PDF. La configuración de `base: './'` genera rutas relativas para facilitar despliegues bajo una subruta, como GitHub Pages.
