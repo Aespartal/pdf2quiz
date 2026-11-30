@@ -45,6 +45,40 @@ export function createEmptyExamProgress(
   }
 }
 
+export function mergeTransferredProgress(
+  local: ExamProgress,
+  transferred: ExamProgress,
+): ExamProgress {
+  if (local.sourceFile !== transferred.sourceFile) {
+    throw new Error('El progreso transferido pertenece a otro examen.')
+  }
+
+  const masteredIds = [...new Set([...local.masteredIds, ...transferred.masteredIds])]
+  const mastered = new Set(masteredIds)
+  const failedIds = [...new Set([...local.failedIds, ...transferred.failedIds])]
+    .filter((id) => !mastered.has(id))
+
+  return {
+    sourceFile: transferred.sourceFile,
+    seenIds: [...new Set([
+      ...local.seenIds,
+      ...transferred.seenIds,
+      ...masteredIds,
+      ...failedIds,
+      ...local.flaggedIds,
+      ...transferred.flaggedIds,
+      ...(transferred.activeSession?.questionIds ?? []),
+    ])],
+    masteredIds,
+    failedIds,
+    flaggedIds: [...new Set([...local.flaggedIds, ...transferred.flaggedIds])],
+    activeSession: transferred.activeSession,
+    updatedAt: Date.parse(local.updatedAt) > Date.parse(transferred.updatedAt)
+      ? local.updatedAt
+      : transferred.updatedAt,
+  }
+}
+
 export function selectDailyQuestionIds(
   exam: Exam,
   progress: ExamProgress,

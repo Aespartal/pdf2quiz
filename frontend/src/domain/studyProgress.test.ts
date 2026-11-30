@@ -6,6 +6,7 @@ import {
   getRemainingSeconds,
   getResumableSession,
   markQuestionSeen,
+  mergeTransferredProgress,
   recordProgressAnswer,
   selectDailyQuestionIds,
   toggleQuestionFlag,
@@ -68,6 +69,32 @@ describe('daily study planning', () => {
 })
 
 describe('exam progress transitions', () => {
+  it('merges transferred history and keeps the transferred active session', () => {
+    const local = {
+      ...createEmptyExamProgress(exam.source_file, '2026-11-30T09:10:00.000Z'),
+      seenIds: [1, 2],
+      masteredIds: [1],
+      failedIds: [2],
+      flaggedIds: [2],
+    }
+    const transferred = {
+      ...createEmptyExamProgress(exam.source_file, '2026-11-30T09:00:00.000Z'),
+      seenIds: [2, 3],
+      masteredIds: [2],
+      failedIds: [3],
+      activeSession: createActiveSession([3, 4], 'practice', null, '2026-11-30T09:00:00.000Z'),
+    }
+
+    const merged = mergeTransferredProgress(local, transferred)
+
+    expect(merged.seenIds).toEqual([1, 2, 3, 4])
+    expect(merged.masteredIds).toEqual([1, 2])
+    expect(merged.failedIds).toEqual([3])
+    expect(merged.flaggedIds).toEqual([2])
+    expect(merged.activeSession).toEqual(transferred.activeSession)
+    expect(merged.updatedAt).toBe(local.updatedAt)
+  })
+
   it('moves a failed question to mastered after a correct review', () => {
     const failed = {
       ...createEmptyExamProgress(exam.source_file),

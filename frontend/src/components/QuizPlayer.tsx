@@ -7,17 +7,24 @@ import {
   Clock3,
   Eye,
   Flag,
+  Languages,
   LockKeyhole,
+  Smartphone,
 } from 'lucide-react'
 import type { Exam } from '../domain/exam'
 import { getRemainingSeconds } from '../domain/studyProgress'
 import { useQuizSession } from '../hooks/useQuizSession'
+import {
+  translateQuestion,
+  type QuestionTranslation,
+} from '../services/translationService'
 
 type QuizSession = ReturnType<typeof useQuizSession>
 
 type QuizPlayerProps = {
   exam: Exam
   session: QuizSession
+  onShareSession: () => void
   onExit: () => void
   onComplete: (timeExpired?: boolean) => void
 }
@@ -37,10 +44,22 @@ function resolveImageSource(image: string): string {
     : image
 }
 
-export function QuizPlayer({ exam, session, onExit, onComplete }: QuizPlayerProps) {
+export function QuizPlayer({
+  exam,
+  session,
+  onShareSession,
+  onExit,
+  onComplete,
+}: QuizPlayerProps) {
   const question = session.currentQuestion
   const isExamMode = session.mode === 'exam'
   const [now, setNow] = useState<number | null>(null)
+  const [translations, setTranslations] = useState<Record<string, QuestionTranslation>>({})
+  const [loadingTranslations, setLoadingTranslations] = useState<string[]>([])
+  const [translationProgress, setTranslationProgress] = useState<Record<string, number>>({})
+  const [translationErrors, setTranslationErrors] = useState<Record<string, string>>({})
+  const [translationWarnings, setTranslationWarnings] = useState<Record<string, string>>({})
+  const [visibleTranslation, setVisibleTranslation] = useState<string | null>(null)
   const completionHandled = useRef(false)
   const remainingSeconds = session.deadlineAt && now !== null
     ? getRemainingSeconds(
@@ -78,9 +97,70 @@ export function QuizPlayer({ exam, session, onExit, onComplete }: QuizPlayerProp
 
   const visual = question.type === 'hotspot' || question.type === 'drag-drop'
   const images = question.images ?? []
+  const questionTranslationKey = JSON.stringify([
+    exam.source_file,
+    question.id,
+    question.prompt,
+    question.options.map((option) => option.text),
+    question.explanation,
+  ])
+  const translatedQuestion = translations[questionTranslationKey]
+  const isTranslationVisible = visibleTranslation === questionTranslationKey
+  const isTranslationLoading = loadingTranslations.includes(questionTranslationKey)
   const continueSession = () => {
     if (session.questionIndex === session.questionCount - 1) onComplete(false)
     else session.advance()
+  }
+
+  const toggleTranslation = async () => {
+    if (translatedQuestion) {
+      setVisibleTranslation(isTranslationVisible ? null : questionTranslationKey)
+      return
+    }
+    if (isTranslationLoading) return
+
+    setLoadingTranslations((current) => [...current, questionTranslationKey])
+    setTranslationErrors((current) => {
+      const next = { ...current }
+      delete next[questionTranslationKey]
+      return next
+    })
+    setTranslationWarnings((current) => {
+      const next = { ...current }
+      delete next[questionTranslationKey]
+      return next
+    })
+    try {
+      const translation = await translateQuestion(
+        exam.source_file,
+        question,
+        (progress) => setTranslationProgress((current) => ({
+          ...current,
+          [questionTranslationKey]: progress,
+        })),
+        (warning) => setTranslationWarnings((current) => ({
+          ...current,
+          [questionTranslationKey]: warning,
+        })),
+      )
+      setTranslations((current) => ({ ...current, [questionTranslationKey]: translation }))
+      setVisibleTranslation(questionTranslationKey)
+    } catch (error) {
+      setTranslationErrors((current) => ({
+        ...current,
+        [questionTranslationKey]: error instanceof Error
+          ? error.message
+          : 'No se pudo traducir la pregunta. Vuelve a intentarlo.',
+      }))
+    } finally {
+      setLoadingTranslations((current) =>
+        current.filter((key) => key !== questionTranslationKey))
+      setTranslationProgress((current) => {
+        const next = { ...current }
+        delete next[questionTranslationKey]
+        return next
+      })
+    }
   }
 
   return (
@@ -90,15 +170,26 @@ export function QuizPlayer({ exam, session, onExit, onComplete }: QuizPlayerProp
           <span className="wordmark-icon"><BookOpenCheck size={18} strokeWidth={2.2} /></span>
           <span>pdf<span>2</span>quiz</span>
         </div>
-        <div className="privacy-chip"><LockKeyhole size={13} /> Sesión local</div>
+        <div className="privacy-chip">
+          <LockKeyhole size={13} /> Sesión local
+        </div>
       </header>
 
       <section className="quiz-layout" aria-labelledby="question-title">
         <div className="quiz-heading">
           <p className="eyebrow"><span className="eyebrow-line" /> {exam.title.toUpperCase()}</p>
-          <button className="text-button" type="button" onClick={onExit}>
-            <ArrowLeft size={14} /> {isExamMode ? 'Salir del simulacro' : 'Salir de la práctica'}
-          </button>
+          <div className="quiz-heading-actions">
+            <button
+              className="secondary-button share-session-button"
+              type="button"
+              onClick={onShareSession}
+            >
+              <Smartphone size={14} /> Pasar al móvil
+            </button>
+            <button className="text-button" type="button" onClick={onExit}>
+              <ArrowLeft size={14} /> {isExamMode ? 'Salir del simulacro' : 'Salir de la práctica'}
+            </button>
+          </div>
         </div>
 
         <div className="session-indicators">
@@ -135,7 +226,9 @@ export function QuizPlayer({ exam, session, onExit, onComplete }: QuizPlayerProp
         </div>
 
         {session.storageError && (
-          <p className="storage-message" role="alert">{session.storageError}</p>
+          <p className="storage-message" role="alert">
+            {session.storageError}
+          </p>
         )}
 
         <article className="quiz-card">
@@ -146,6 +239,20 @@ export function QuizPlayer({ exam, session, onExit, onComplete }: QuizPlayerProp
                 {question.type === 'drag-drop' ? 'DRAG & DROP' : question.type.toUpperCase()}
               </span>
               <button
+                className="secondary-button translation-button"
+                type="button"
+                aria-pressed={isTranslationVisible}
+                disabled={isTranslationLoading}
+                onClick={() => void toggleTranslation()}
+              >
+                <Languages size={14} />
+                {isTranslationLoading
+                  ? 'Traduciendo…'
+                  : isTranslationVisible
+                    ? 'Ver original'
+                    : 'Traducir al español'}
+              </button>
+              <button
                 className={`flag-question-button${session.isFlagged ? ' is-flagged' : ''}`}
                 type="button"
                 aria-pressed={session.isFlagged}
@@ -155,7 +262,33 @@ export function QuizPlayer({ exam, session, onExit, onComplete }: QuizPlayerProp
               </button>
             </div>
           </div>
-          <h1 id="question-title" className="quiz-prompt">{question.prompt}</h1>
+          {isTranslationLoading && (
+            <p className="translation-status" role="status" aria-live="polite">
+              {translationProgress[questionTranslationKey] === undefined
+                ? 'Preparando el motor de traducción… La primera descarga puede tardar.'
+                : `Descargando el modelo de traducción… ${Math.round(translationProgress[questionTranslationKey])}%`}
+            </p>
+          )}
+          {translationErrors[questionTranslationKey] && (
+            <p className="storage-message" role="alert">
+              {translationErrors[questionTranslationKey]}
+            </p>
+          )}
+          {translationWarnings[questionTranslationKey] && (
+            <p className="translation-status" role="status">
+              {translationWarnings[questionTranslationKey]}
+            </p>
+          )}
+          {isTranslationVisible && (
+            <p className="translation-note">
+              Traducción automática para ayudar al estudio. Consulta el original si hay matices técnicos.
+            </p>
+          )}
+          <h1 id="question-title" className="quiz-prompt">
+            {isTranslationVisible && translatedQuestion
+              ? translatedQuestion.prompt
+              : question.prompt}
+          </h1>
 
           {images.length > 0 && (
             <div className="question-images" aria-label="Material visual de la pregunta">
@@ -196,7 +329,11 @@ export function QuizPlayer({ exam, session, onExit, onComplete }: QuizPlayerProp
                 <>
                   <div className="explanation-panel" aria-live="polite">
                     <p className="card-kicker">SOLUCIÓN Y EXPLICACIÓN</p>
-                    <p>{question.explanation}</p>
+                    <p>
+                      {isTranslationVisible && translatedQuestion
+                        ? translatedQuestion.explanation
+                        : question.explanation}
+                    </p>
                   </div>
                   {!session.currentAnswer && (
                     <div className="self-assessment" aria-label="Autoevaluación">
@@ -227,7 +364,7 @@ export function QuizPlayer({ exam, session, onExit, onComplete }: QuizPlayerProp
               {question.type === 'multiple' && (
                 <p className="muted-copy">Selecciona todas las opciones que correspondan.</p>
               )}
-              {question.options.map((option) => {
+              {question.options.map((option, optionIndex) => {
                 const selected = session.selectedOptions.includes(option.id)
                 const showFeedback = !isExamMode && session.solutionRevealed
                 const correct = showFeedback && question.correct_answers.includes(option.id)
@@ -242,7 +379,11 @@ export function QuizPlayer({ exam, session, onExit, onComplete }: QuizPlayerProp
                     onClick={() => session.selectOption(option.id)}
                   >
                     <span className="option-id">{option.id}</span>
-                    <span>{option.text}</span>
+                      <span>
+                        {isTranslationVisible && translatedQuestion
+                          ? translatedQuestion.optionTexts[optionIndex] ?? option.text
+                          : option.text}
+                      </span>
                   </button>
                 )
               })}
@@ -252,7 +393,13 @@ export function QuizPlayer({ exam, session, onExit, onComplete }: QuizPlayerProp
                   <p className="card-kicker">
                     {session.currentAnswer?.correct ? 'RESPUESTA ACERTADA' : 'RESPUESTA INCORRECTA'}
                   </p>
-                  {question.explanation && <p>{question.explanation}</p>}
+                    {question.explanation && (
+                      <p>
+                        {isTranslationVisible && translatedQuestion
+                          ? translatedQuestion.explanation
+                          : question.explanation}
+                      </p>
+                    )}
                 </div>
               )}
 

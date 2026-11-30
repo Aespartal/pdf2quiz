@@ -1,6 +1,6 @@
 # pdf2quiz
 
-Convert IT certification exam PDFs (VCE / PassLeader formats) into an interactive, self-hosted web quiz simulator. Zero cloud dependencies, zero subscriptions — run it 100% locally in your browser or via the Python CLI.
+Convert IT certification exam PDFs (VCE / PassLeader formats) into an interactive, self-hosted web quiz simulator. Import and study locally, including transferring an active session to a phone with a local QR code.
 
 ## Features
 
@@ -14,6 +14,8 @@ Convert IT certification exam PDFs (VCE / PassLeader formats) into an interactiv
   - **Exam Simulation Mode:** Configurable countdown timer, free navigation grid, question flagging, and scaled scoring (0–1000 scale, 700 passing threshold).
 - **Daily Progressive Study:** Build 10/20/30/60-question batches from unseen questions or a review of failed and flagged items; mastered questions leave the pending queue.
 - **Resumable Sessions:** Per-exam progress and in-flight answers persist in `localStorage`; the last imported exam is cached in IndexedDB so you can continue after reopening the app.
+- **On-demand EN→ES Translation:** Translate question text in the browser when needed, while keeping the original exam and answer IDs unchanged.
+- **Local Phone Handoff:** Generate a QR link containing a compressed copy of the active session and its progress. Nothing is uploaded; the receiving device must have the same exam imported.
 
 ---
 
@@ -117,6 +119,14 @@ npm run build     # Build static bundle for self-hosting or GitHub Pages
 Pushes to `master` trigger the workflow in `.github/workflows/deploy.yml`; it can also be started manually from the Actions tab. On first setup, open **Settings → Pages** and set **Build and deployment → Source** to **GitHub Actions**. The site is then available at `https://aespartal.github.io/pdf2quiz/`.
 
 The Pages artifact excludes `exam.json`, `exam-assets/`, and PDF files. Users import their own study files in the browser; those files are not uploaded to the site.
+
+### Local session QR
+
+The QR contains the compressed active session and progress in the URL fragment, so it is not sent to the web server. The receiving device must open the same app and import the same exam. The QR can be reused and does not synchronize later progress; confirm the transfer in the original tab to pause its local session.
+
+### On-demand English-to-Spanish translation
+
+In the quiz, choose **Translate to Spanish** on a question to translate its prompt, choices and explanation in the browser using Transformers.js and the `Xenova/opus-mt-en-es` model. The original exam remains unchanged and is available at any time. Translations are cached in IndexedDB by exam/question and model version. The model files are downloaded from Hugging Face on first use; exam text is not sent to a translation server. Text embedded in question images is not translated.
 
 With the parser virtual environment active, run its contract tests from the repository root:
 

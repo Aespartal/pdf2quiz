@@ -1,6 +1,6 @@
 # pdf2quiz
 
-Frontend React 19 + TypeScript + Vite para importar exámenes PDF y JSON desde el navegador. Los PDF se procesan localmente con `pdfjs-dist`; los archivos no se suben a un servidor.
+Frontend React 19 + TypeScript + Vite para importar exámenes PDF y JSON desde el navegador. Los PDF se procesan localmente con `pdfjs-dist`; por defecto los archivos no se suben a un servidor.
 
 ## Desarrollo
 
@@ -30,3 +30,13 @@ El CLI guarda las imágenes incrustadas en `public/exam-assets/` y las referenci
 El worker de PDF.js se empaqueta como recurso de Vite y se carga solo al importar un PDF. La configuración de `base: './'` genera rutas relativas para facilitar despliegues bajo una subruta, como GitHub Pages.
 
 La importación desde carpeta usa `webkitdirectory`; si el navegador no ofrece ese selector, se pueden elegir varios archivos PDF o JSON. El parser admite PDFs con texto seleccionable en formatos VCE/PassLeader; los PDF escaneados requieren OCR y no se convierten.
+
+## Transferir una sesión al móvil
+
+Durante una sesión, el botón **Pasar al móvil** genera localmente un QR con la sesión activa y el progreso comprimidos en el fragmento del enlace. No se suben el examen ni el PDF y no hace falta configurar un servidor. El dispositivo receptor debe abrir la misma app e importar el mismo examen para validar y reanudar la sesión.
+
+El QR es reutilizable y representa una copia del estado en el momento de generarlo; no sincroniza cambios posteriores. Al confirmar que se abrió en el otro dispositivo, la sesión local se pausa en este dispositivo.
+
+## Traducción EN → ES bajo demanda
+
+En el reproductor, pulsa **Traducir al español** para traducir el enunciado, las opciones y la explicación de la pregunta actual. La inferencia se ejecuta en el navegador con Transformers.js y el modelo `Xenova/opus-mt-en-es`; el examen original y las respuestas correctas no se modifican. Las traducciones se guardan en IndexedDB por examen, pregunta y versión del modelo. La primera vez se descargan los archivos del modelo desde Hugging Face, pero el texto del examen no se envía a un servicio de traducción. Los textos dentro de imágenes no se traducen.

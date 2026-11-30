@@ -13,8 +13,12 @@ __pycache__/
 node_modules/
 frontend/dist/
 frontend/.vite/
+functions/lib/
 *.local
 *.tsbuildinfo
+.env
+.env.*
+!.env.example
 
 # Exam PDFs & Generated Local Assets (avoid committing copyrighted dumps)
 *.pdf

@@ -11,6 +11,7 @@ import {
   LoaderCircle,
   LockKeyhole,
   RotateCcw,
+  Smartphone,
   Upload,
 } from 'lucide-react'
 import type { Exam } from '../domain/exam'
@@ -24,6 +25,7 @@ type DropzoneScreenProps = {
   onReset: () => void
   onStartPractice: (exam: Exam) => void
   cacheError: string | null
+  handoffPending?: boolean
 }
 
 export function DropzoneScreen({
@@ -33,6 +35,7 @@ export function DropzoneScreen({
   onReset,
   onStartPractice,
   cacheError,
+  handoffPending = false,
 }: DropzoneScreenProps) {
   const [isDragging, setIsDragging] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -107,6 +110,16 @@ export function DropzoneScreen({
               event.currentTarget.value = ''
             }}
           />
+
+          {handoffPending && (
+            <div className="handoff-import-note" role="status">
+              <Smartphone size={17} />
+              <span>
+                <strong>Sesión recibida.</strong> Importa el mismo PDF o JSON para continuar desde donde
+                se quedó. El examen no se incluye en el QR.
+              </span>
+            </div>
+          )}
 
           {cacheError && <p className="storage-message" role="alert">{cacheError}</p>}
 

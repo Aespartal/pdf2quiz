@@ -8,6 +8,7 @@ import {
   getRemainingSeconds,
   getResumableSession,
   markQuestionSeen,
+  mergeTransferredProgress,
   recordProgressAnswer,
   selectDailyQuestionIds,
   toggleQuestionFlag,
@@ -21,6 +22,7 @@ import {
   readExamProgress,
   resetExamProgress,
   saveExamProgress,
+  validateExamProgress,
 } from '../services/storageService'
 
 type SessionState = {
@@ -219,6 +221,33 @@ export function useQuizSession(exam: Exam | null) {
     commitModel({ ...model, progress, session })
     return true
   }, [commitModel, exam, model])
+
+  const importHandoffProgress = useCallback((value: unknown): void => {
+    if (!exam || !model.canPersist) {
+      throw new Error('No se pudo preparar el examen para recibir la sesión.')
+    }
+    const transferred = validateExamProgress(value, exam)
+    if (!transferred.activeSession) {
+      throw new Error('El QR no incluye una sesión activa para reanudar.')
+    }
+    const local = readExamProgress(exam)
+    const progress = mergeTransferredProgress(local, transferred)
+    const activeSession = getResumableSession(progress, exam)
+    if (!activeSession) {
+      throw new Error('La sesión del QR no coincide con las preguntas de este examen.')
+    }
+    saveExamProgress(exam, progress)
+    setModel({
+      ...model,
+      loadedExam: exam,
+      sourceFile: exam.source_file,
+      ready: true,
+      canPersist: true,
+      progress,
+      session: fromActiveSession(activeSession),
+      storageError: null,
+    })
+  }, [exam, model])
 
   const discardSession = useCallback(() => {
     if (!model.progress) return
@@ -436,6 +465,7 @@ export function useQuizSession(exam: Exam | null) {
     advance,
     startDailySession,
     resumeSession,
+    importHandoffProgress,
     discardSession,
     resetProgress,
     toggleFlagged,

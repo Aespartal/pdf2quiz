@@ -64,7 +64,7 @@ function readStoredProgress(): StoredExamProgress {
   }
 }
 
-function validateStoredExamProgress(value: unknown, exam: Exam): ExamProgress {
+export function validateExamProgress(value: unknown, exam: Exam): ExamProgress {
   if (!isRecord(value)) throw new Error('El progreso de este examen tiene un formato no válido.')
   const { sourceFile, seenIds, masteredIds, failedIds, flaggedIds, activeSession, updatedAt } = value
   const validIds = new Set(exam.questions.map((question) => question.id))
@@ -132,7 +132,7 @@ export function readExamProgress(exam: Exam): ExamProgress {
   const store = readStoredProgress()
   const key = progressKey(exam.source_file)
   const storedProgress = store.exams[key]
-  if (storedProgress !== undefined) return validateStoredExamProgress(storedProgress, exam)
+  if (storedProgress !== undefined) return validateExamProgress(storedProgress, exam)
 
   const alreadyMigrated = store.legacyImported.includes(key)
   const progress = alreadyMigrated
@@ -150,7 +150,7 @@ export function saveExamProgress(exam: Exam, progress: ExamProgress): void {
   if (progress.sourceFile !== exam.source_file) {
     throw new Error('No se puede guardar progreso asociado a otro examen.')
   }
-  const validatedProgress = validateStoredExamProgress(progress, exam)
+  const validatedProgress = validateExamProgress(progress, exam)
   const store = readStoredProgress()
   const key = progressKey(exam.source_file)
   writeStoredProgress({
