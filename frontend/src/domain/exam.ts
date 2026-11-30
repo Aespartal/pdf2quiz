@@ -1,4 +1,4 @@
-import type { Option, Question, QuestionType } from './question'
+import type { Interaction, Option, Question, QuestionType } from './question'
 
 export type { Option, Question, QuestionType } from './question'
 
@@ -20,6 +20,53 @@ const isString = (value: unknown): value is string => typeof value === 'string'
 
 const isNonEmptyString = (value: unknown): value is string =>
   isString(value) && value.trim().length > 0
+
+function validateInteraction(value: unknown): Interaction | null {
+  if (!isRecord(value) || (value.kind !== 'order' && value.kind !== 'match')) return null
+  if (
+    !Array.isArray(value.items) ||
+    value.items.length < 2 ||
+    value.items.some((item) =>
+      !isRecord(item) || !isNonEmptyString(item.id) || !isNonEmptyString(item.text)) ||
+    !Array.isArray(value.targets) ||
+    value.targets.length < 2 ||
+    value.targets.some((target) =>
+      !isRecord(target) || !isNonEmptyString(target.id) || !isNonEmptyString(target.label)) ||
+    !isRecord(value.correct_placements)
+  ) {
+    return null
+  }
+
+  const items = value.items as { id: string; text: string }[]
+  const targets = value.targets as { id: string; label: string }[]
+  const placements = value.correct_placements
+  const itemIds = items.map((item) => item.id)
+  const targetIds = targets.map((target) => target.id)
+  const placementIds = Object.keys(placements)
+  const placementItems = Object.values(placements)
+
+  if (
+    new Set(itemIds).size !== itemIds.length ||
+    new Set(targetIds).size !== targetIds.length ||
+    targetIds.length !== placementIds.length ||
+    targetIds.some((id) => !Object.hasOwn(placements, id)) ||
+    placementItems.some((id) => typeof id !== 'string' || !itemIds.includes(id)) ||
+    (value.kind === 'order' && (
+      itemIds.length !== targetIds.length ||
+      new Set(placementItems).size !== itemIds.length ||
+      itemIds.some((id) => !placementItems.includes(id))
+    ))
+  ) {
+    return null
+  }
+
+  return {
+    kind: value.kind,
+    items,
+    targets,
+    correct_placements: placements as Record<string, string>,
+  }
+}
 
 export function validateExam(value: unknown): ExamValidationResult {
   const errors: string[] = []
@@ -52,6 +99,7 @@ export function validateExam(value: unknown): ExamValidationResult {
         correct_answers: correctAnswers,
         explanation,
         images,
+        interaction: rawInteraction,
       } = question
       if (typeof id !== 'number' || !Number.isInteger(id)) {
         errors.push(`${path}: id debe ser un entero.`)
@@ -94,6 +142,13 @@ export function validateExam(value: unknown): ExamValidationResult {
       if (isVisualQuestion && !isNonEmptyString(explanation)) {
         errors.push(`${path}: las preguntas visuales necesitan una explicación no vacía.`)
       }
+      if (rawInteraction !== undefined && rawInteraction !== null) {
+        const interaction = validateInteraction(rawInteraction)
+        if (!interaction) errors.push(`${path}: interaction no es válida.`)
+        if (type !== 'drag-drop') {
+          errors.push(`${path}: interaction solo se permite en preguntas drag-drop.`)
+        }
+      }
       if (explanation !== undefined && explanation !== null && typeof explanation !== 'string') {
         errors.push(`${path}: explanation debe ser texto o null.`)
       }
@@ -122,6 +177,9 @@ export function validateExam(value: unknown): ExamValidationResult {
       correct_answers: answers,
       explanation: (question.explanation as string | null | undefined) ?? null,
       images: (question.images as string[] | undefined) ?? [],
+      ...(question.interaction === undefined || question.interaction === null
+        ? {}
+        : { interaction: validateInteraction(question.interaction) ?? undefined }),
     }
   })
 

@@ -7,6 +7,7 @@ import type { FailedQuestion } from '../services/storageService'
 type ResultsSummaryProps = {
   exam: Exam
   answers: readonly QuizAnswer[]
+  placementsByQuestion: Record<number, Record<string, string>>
   questionCount: number
   mode: StudyMode
   didTimeExpire: boolean
@@ -19,6 +20,7 @@ type ResultsSummaryProps = {
 export function ResultsSummary({
   exam,
   answers,
+  placementsByQuestion,
   questionCount,
   mode,
   didTimeExpire,
@@ -86,6 +88,24 @@ export function ResultsSummary({
                     .filter((option) => question.correct_answers.includes(option.id))
                     .map((option) => `${option.id}. ${option.text}`)
                   : []
+                const interaction = question?.interaction
+                const correctPlacements = interaction
+                  ? interaction.targets.map((target) => {
+                    const item = interaction.items.find(
+                      (candidate) => candidate.id === interaction.correct_placements[target.id],
+                    )
+                    return `${target.label}: ${item?.text ?? ''}`
+                  })
+                  : []
+                const submittedPlacements = interaction
+                  ? interaction.targets.map((target) => {
+                    const item = interaction.items.find(
+                      (candidate) =>
+                        candidate.id === placementsByQuestion[answer.questionId]?.[target.id],
+                    )
+                    return `${target.label}: ${item?.text ?? 'Sin respuesta'}`
+                  })
+                  : []
                 return (
                   <li key={answer.questionId}>
                     <strong>QUESTION {answer.questionNumber}</strong>
@@ -94,6 +114,12 @@ export function ResultsSummary({
                       <div className="exam-review-answer">
                         {correctOptions.length > 0 && (
                           <p><strong>Respuesta correcta:</strong> {correctOptions.join(' · ')}</p>
+                        )}
+                        {correctPlacements.length > 0 && (
+                          <>
+                            <p><strong>Solución correcta:</strong> {correctPlacements.join(' · ')}</p>
+                            <p><strong>Tu respuesta:</strong> {submittedPlacements.join(' · ')}</p>
+                          </>
                         )}
                         {question.explanation && <p>{question.explanation}</p>}
                       </div>

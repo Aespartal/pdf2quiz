@@ -191,8 +191,17 @@ function App() {
           size: BatchSize,
           mode: StudyMode,
           timeLimitMinutes: number | null,
+          searchQuery: string,
+          shuffleOptions: boolean,
         ) => {
-          if (session.startDailySession(source, size, mode, timeLimitMinutes) > 0) {
+          if (session.startDailySession(
+            source,
+            size,
+            mode,
+            timeLimitMinutes,
+            searchQuery,
+            shuffleOptions,
+          ) > 0) {
             setDidTimeExpire(false)
             setSelectedExam(activeExam)
             setScreen('quiz')
@@ -266,6 +275,7 @@ function App() {
       <ResultsSummary
         exam={activeExam}
         answers={session.answers}
+        placementsByQuestion={session.placementsByQuestion}
         questionCount={session.questionCount}
         mode={session.mode}
         didTimeExpire={didTimeExpire}

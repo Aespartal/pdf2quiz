@@ -67,6 +67,63 @@ describe('local session handoff', () => {
     await expect(decodeSessionHandoff('not-a-valid-qr')).rejects.toThrow()
   })
 
+  it('includes interactive question structure in the exam fingerprint', async () => {
+    const interactiveExam: Exam = {
+      ...exam,
+      questions: [
+        {
+          ...exam.questions[0],
+          type: 'drag-drop',
+          options: [],
+          correct_answers: [],
+          explanation: 'Order the steps.',
+          interaction: {
+            kind: 'order',
+            items: [{ id: 'a', text: 'First' }, { id: 'b', text: 'Second' }],
+            targets: [{ id: 'one', label: '1' }, { id: 'two', label: '2' }],
+            correct_placements: { one: 'a', two: 'b' },
+          },
+        },
+        exam.questions[1],
+      ],
+    }
+    const interactiveProgress = {
+      ...createEmptyExamProgress(interactiveExam.source_file, '2026-11-30T09:00:00.000Z'),
+      activeSession: {
+        ...createActiveSession([1, 2], 'practice', null, '2026-11-30T09:00:00.000Z'),
+        placementsByQuestion: { 1: { one: 'a' } },
+      },
+    }
+    const url = await createSessionHandoffUrl(
+      interactiveExam,
+      interactiveProgress,
+      './',
+      'https://example.test/pdf2quiz/',
+    )
+    const encoded = new URL(url).hash.slice(1).replace(/^handoff=/, '')
+    const handoff = await decodeSessionHandoff(encoded)
+
+    await expect(handoffMatchesExam(handoff, interactiveExam)).resolves.toBe(true)
+    await expect(handoffMatchesExam(handoff, {
+      ...interactiveExam,
+      questions: [
+        {
+          ...interactiveExam.questions[0],
+          interaction: {
+            ...interactiveExam.questions[0].interaction!,
+            items: [
+              { id: 'a', text: 'Changed step' },
+              { id: 'b', text: 'Second' },
+            ],
+          },
+        },
+        interactiveExam.questions[1],
+      ],
+    })).resolves.toBe(false)
+    expect(validateHandoffProgress(handoff.progress, interactiveExam).activeSession)
+      .toMatchObject({ placementsByQuestion: { 1: { one: 'a' } } })
+  })
+
   it('rejects a session without an active quiz', async () => {
     const noActiveSession = createEmptyExamProgress(exam.source_file)
     await expect(

@@ -66,6 +66,41 @@ describe('daily study planning', () => {
       selectDailyQuestionIds(exam, createEmptyExamProgress(exam.source_file), 'all', 2),
     ).toEqual([1, 2])
   })
+
+  it('searches prompts, options, and explanations without case sensitivity', () => {
+    const searchableExam = {
+      ...exam,
+      questions: exam.questions.map((question) => question.id === 3
+        ? {
+          ...question,
+          options: [{ id: 'A', text: 'Enterprise audit log' }],
+        }
+        : question),
+    }
+
+    expect(
+      selectDailyQuestionIds(
+        searchableExam,
+        createEmptyExamProgress(exam.source_file),
+        'search',
+        'all',
+        'AUDIT LOG',
+      ),
+    ).toEqual([3])
+  })
+
+  it('prioritizes lower review boxes and leaves mastered questions to global reviews', () => {
+    const progress = {
+      ...createEmptyExamProgress(exam.source_file),
+      seenIds: [1, 2, 3],
+      masteredIds: [3],
+      failedIds: [2],
+      boxLevels: { 1: 2, 2: 1, 3: 3 },
+      correctStreaks: { 1: 1, 2: 0, 3: 2 },
+    }
+
+    expect(selectDailyQuestionIds(exam, progress, 'review', 'all')).toEqual([2, 1])
+  })
 })
 
 describe('exam progress transitions', () => {
@@ -98,17 +133,39 @@ describe('exam progress transitions', () => {
   it('moves a failed question to mastered after a correct review', () => {
     const failed = {
       ...createEmptyExamProgress(exam.source_file),
+      seenIds: [2],
       failedIds: [2],
+      boxLevels: { 2: 1 },
+      correctStreaks: { 2: 0 },
     }
-    const updated = recordProgressAnswer(failed, {
+    const firstCorrect = recordProgressAnswer(failed, {
       questionId: 2,
       questionNumber: '2',
       correct: true,
     })
 
-    expect(updated.failedIds).toEqual([])
-    expect(updated.masteredIds).toEqual([2])
-    expect(updated.seenIds).toContain(2)
+    expect(firstCorrect.failedIds).toEqual([])
+    expect(firstCorrect.masteredIds).toEqual([])
+    expect(firstCorrect.boxLevels[2]).toBe(2)
+    expect(firstCorrect.correctStreaks[2]).toBe(1)
+
+    const secondCorrect = recordProgressAnswer(firstCorrect, {
+      questionId: 2,
+      questionNumber: '2',
+      correct: true,
+    })
+    expect(secondCorrect.masteredIds).toEqual([2])
+    expect(secondCorrect.boxLevels[2]).toBe(3)
+
+    const failedAgain = recordProgressAnswer(secondCorrect, {
+      questionId: 2,
+      questionNumber: '2',
+      correct: false,
+    })
+    expect(failedAgain.masteredIds).toEqual([])
+    expect(failedAgain.failedIds).toEqual([2])
+    expect(failedAgain.boxLevels[2]).toBe(1)
+    expect(failedAgain.correctStreaks[2]).toBe(0)
   })
 
   it('toggles flags without changing other progress', () => {
@@ -127,13 +184,22 @@ describe('active session restoration', () => {
       ...createActiveSession([2, 4], 'practice', null, '2026-11-30T09:00:00.000Z'),
       currentIndex: 1,
       selectedOptions: ['A'],
+      selectedOptionsByQuestion: { 2: ['A'], 4: ['A'] },
+      shuffleOptions: false,
       answers: [{ questionId: 2, questionNumber: '2', correct: false }],
     }
 
     const progress = { ...createEmptyExamProgress(exam.source_file), activeSession: session }
 
-    expect(validateActiveSession(session, exam)).toEqual(session)
-    expect(getResumableSession(progress, exam)).toEqual(session)
+    expect(validateActiveSession(session, exam)).toMatchObject({
+      ...session,
+      selectedOptionsByQuestion: { 2: ['A'], 4: ['A'] },
+      shuffleOptions: false,
+    })
+    expect(getResumableSession(progress, exam)).toMatchObject({
+      selectedOptionsByQuestion: { 2: ['A'], 4: ['A'] },
+      shuffleOptions: false,
+    })
   })
 
   it('rejects sessions that reference questions outside the loaded exam', () => {
@@ -168,5 +234,39 @@ describe('active session restoration', () => {
     }
 
     expect(validateActiveSession(session, exam)).toBeNull()
+  })
+
+  it('restores valid interactive placements and rejects invalid order assignments', () => {
+    const interactiveExam: Exam = {
+      ...exam,
+      questions: [
+        {
+          ...exam.questions[0],
+          type: 'drag-drop',
+          options: [],
+          correct_answers: [],
+          explanation: 'Arrange the steps.',
+          interaction: {
+            kind: 'order',
+            items: [{ id: 'a', text: 'First' }, { id: 'b', text: 'Second' }],
+            targets: [{ id: 'one', label: '1' }, { id: 'two', label: '2' }],
+            correct_placements: { one: 'a', two: 'b' },
+          },
+        },
+        ...exam.questions.slice(1),
+      ],
+    }
+    const session = {
+      ...createActiveSession([1, 2], 'practice', null, '2026-11-30T09:00:00.000Z'),
+      placementsByQuestion: { 1: { one: 'a' } },
+    }
+
+    expect(validateActiveSession(session, interactiveExam)?.placementsByQuestion).toEqual({
+      1: { one: 'a' },
+    })
+    expect(validateActiveSession({
+      ...session,
+      placementsByQuestion: { 1: { one: 'a', two: 'a' } },
+    }, interactiveExam)).toBeNull()
   })
 })

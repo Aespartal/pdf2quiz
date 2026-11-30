@@ -2,7 +2,7 @@ import type { Exam } from './exam'
 import type { QuizAnswer } from './quiz'
 
 export type StudyMode = 'practice' | 'exam'
-export type StudySource = 'pending' | 'review' | 'all'
+export type StudySource = 'pending' | 'review' | 'all' | 'search'
 export type BatchSize = number | 'all'
 
 export type ActiveSession = {
@@ -10,8 +10,12 @@ export type ActiveSession = {
   currentIndex: number
   answers: QuizAnswer[]
   selectedOptions: string[]
+  selectedOptionsByQuestion: Record<number, string[]>
+  placementsByQuestion: Record<number, Record<string, string>>
   solutionRevealed: boolean
   mode: StudyMode
+  shuffleOptions: boolean
+  shuffleSeed: string
   secondsLeft: number | null
   deadlineAt: string | null
   updatedAt: string
@@ -23,6 +27,8 @@ export type ExamProgress = {
   masteredIds: number[]
   failedIds: number[]
   flaggedIds: number[]
+  boxLevels: Record<number, number>
+  correctStreaks: Record<number, number>
   activeSession: ActiveSession | null
   updatedAt: string
 }
@@ -40,6 +46,8 @@ export function createEmptyExamProgress(
     masteredIds: [],
     failedIds: [],
     flaggedIds: [],
+    boxLevels: {},
+    correctStreaks: {},
     activeSession: null,
     updatedAt,
   }
@@ -57,6 +65,16 @@ export function mergeTransferredProgress(
   const mastered = new Set(masteredIds)
   const failedIds = [...new Set([...local.failedIds, ...transferred.failedIds])]
     .filter((id) => !mastered.has(id))
+  const boxLevels = { ...local.boxLevels, ...transferred.boxLevels }
+  const correctStreaks = { ...local.correctStreaks, ...transferred.correctStreaks }
+  for (const id of masteredIds) {
+    boxLevels[id] = 3
+    correctStreaks[id] = 2
+  }
+  for (const id of failedIds) {
+    if (boxLevels[id] !== 3) boxLevels[id] = 1
+    if (boxLevels[id] === 1) correctStreaks[id] = 0
+  }
 
   return {
     sourceFile: transferred.sourceFile,
@@ -72,6 +90,8 @@ export function mergeTransferredProgress(
     masteredIds,
     failedIds,
     flaggedIds: [...new Set([...local.flaggedIds, ...transferred.flaggedIds])],
+    boxLevels,
+    correctStreaks,
     activeSession: transferred.activeSession,
     updatedAt: Date.parse(local.updatedAt) > Date.parse(transferred.updatedAt)
       ? local.updatedAt
@@ -84,6 +104,7 @@ export function selectDailyQuestionIds(
   progress: ExamProgress,
   source: StudySource,
   size: BatchSize,
+  searchQuery = '',
 ): number[] {
   const seenIds = new Set([
     ...progress.seenIds,
@@ -91,18 +112,48 @@ export function selectDailyQuestionIds(
     ...progress.failedIds,
     ...progress.flaggedIds,
   ])
-  const reviewIds = new Set([...progress.failedIds, ...progress.flaggedIds])
+  const reviewIds = new Set([
+    ...progress.failedIds,
+    ...progress.flaggedIds,
+    ...Object.entries(progress.boxLevels)
+      .filter(([, level]) => level === 1 || level === 2)
+      .map(([id]) => Number(id)),
+  ])
   const eligible = exam.questions
     .filter((question) => {
       if (source === 'pending') return !seenIds.has(question.id)
       if (source === 'review') return reviewIds.has(question.id)
+      if (source === 'search') {
+        return searchQuery.trim().length > 0 && questionMatchesSearch(question, searchQuery)
+      }
       return true
     })
-    .map((question) => question.id)
+    .map((question, index) => ({ id: question.id, index }))
+    .sort((left, right) => {
+      if (source !== 'review') return left.index - right.index
+      const priority = (id: number) => {
+        const level = progress.boxLevels[id] ?? 0
+        return level === 1 ? 0 : level === 2 ? 1 : 2
+      }
+      return priority(left.id) - priority(right.id) || left.index - right.index
+    })
+    .map(({ id }) => id)
 
   return size === 'all'
     ? eligible
     : eligible.slice(0, Math.max(0, Math.floor(size)))
+}
+
+function questionMatchesSearch(
+  question: Exam['questions'][number],
+  query: string,
+): boolean {
+  const searchableText = [
+    question.prompt,
+    ...question.options.map((option) => option.text),
+    question.explanation ?? '',
+  ].join(' ').toLocaleLowerCase()
+  return searchableText.includes(query.trim().toLocaleLowerCase())
 }
 
 export function markQuestionSeen(progress: ExamProgress, questionId: number): ExamProgress {
@@ -121,18 +172,31 @@ export function recordProgressAnswer(
   progress: ExamProgress,
   answer: QuizAnswer,
 ): ExamProgress {
-  const masteredIds = answer.correct
+  const previousLevel = progress.boxLevels[answer.questionId] ?? 0
+  const streak = answer.correct
+    ? Math.min(2, (progress.correctStreaks[answer.questionId] ?? 0) + 1)
+    : 0
+  const level = answer.correct ? Math.min(3, streak + 1) : 1
+  const boxLevels = { ...progress.boxLevels, [answer.questionId]: level }
+  const correctStreaks = { ...progress.correctStreaks, [answer.questionId]: streak }
+  const masteredIds = level === 3
     ? [...new Set([...progress.masteredIds, answer.questionId])]
     : progress.masteredIds.filter((id) => id !== answer.questionId)
   const failedIds = answer.correct
     ? progress.failedIds.filter((id) => id !== answer.questionId)
     : [...new Set([...progress.failedIds, answer.questionId])]
 
+  if (!answer.correct && previousLevel === 3) {
+    boxLevels[answer.questionId] = 1
+  }
+
   return {
     ...progress,
     seenIds: [...new Set([...progress.seenIds, answer.questionId])],
     masteredIds,
     failedIds,
+    boxLevels,
+    correctStreaks,
   }
 }
 
@@ -142,14 +206,20 @@ export function createActiveSession(
   secondsLeft: number | null = null,
   updatedAt = new Date().toISOString(),
   deadlineAt: string | null = null,
+  shuffleOptions = true,
+  shuffleSeed = updatedAt,
 ): ActiveSession {
   return {
     questionIds: [...questionIds],
     currentIndex: 0,
     answers: [],
     selectedOptions: [],
+    selectedOptionsByQuestion: {},
+    placementsByQuestion: {},
     solutionRevealed: false,
     mode,
+    shuffleOptions,
+    shuffleSeed,
     secondsLeft,
     deadlineAt,
     updatedAt,
@@ -176,6 +246,7 @@ export function validateActiveSession(value: unknown, exam: Exam): ActiveSession
     mode,
     secondsLeft,
     deadlineAt,
+    shuffleSeed,
     updatedAt,
   } = value
   if (
@@ -204,6 +275,7 @@ export function validateActiveSession(value: unknown, exam: Exam): ActiveSession
   if (selectedOptions.some((option) => typeof option !== 'string')) return null
   if (typeof solutionRevealed !== 'boolean') return null
   if (mode !== 'practice' && mode !== 'exam') return null
+  if (shuffleSeed !== undefined && typeof shuffleSeed !== 'string') return null
   if (
     deadlineAt !== undefined &&
     deadlineAt !== null &&
@@ -249,9 +321,64 @@ export function validateActiveSession(value: unknown, exam: Exam): ActiveSession
   const currentQuestion = questionsById.get(ids[currentIndex])
   if (
     !currentQuestion ||
-    selectedOptions.some((optionId) => !currentQuestion.options.some((option) => option.id === optionId))
+    selectedOptions.some((optionId) => !currentQuestion.options.some((option) => option.id === optionId)) ||
+    (value.shuffleOptions !== undefined && typeof value.shuffleOptions !== 'boolean')
   ) {
     return null
+  }
+
+  const selectedOptionsByQuestion: Record<number, string[]> = {}
+  if (value.selectedOptionsByQuestion !== undefined) {
+    if (!isRecord(value.selectedOptionsByQuestion)) return null
+    for (const [rawId, selected] of Object.entries(value.selectedOptionsByQuestion)) {
+      const id = Number(rawId)
+      const question = questionsById.get(id)
+      if (
+        !question ||
+        !uniqueIds.has(id) ||
+        !Array.isArray(selected) ||
+        selected.some((optionId) =>
+          typeof optionId !== 'string' ||
+          !question.options.some((option) => option.id === optionId)) ||
+        new Set(selected).size !== selected.length
+      ) {
+        return null
+      }
+      selectedOptionsByQuestion[id] = [...selected] as string[]
+    }
+  }
+  if (selectedOptions.length > 0) {
+    selectedOptionsByQuestion[ids[currentIndex]] = [...selectedOptions] as string[]
+  } else {
+    delete selectedOptionsByQuestion[ids[currentIndex]]
+  }
+
+  const placementsByQuestion: Record<number, Record<string, string>> = {}
+  if (value.placementsByQuestion !== undefined) {
+    if (!isRecord(value.placementsByQuestion)) return null
+    for (const [rawId, rawPlacements] of Object.entries(value.placementsByQuestion)) {
+      const id = Number(rawId)
+      const question = questionsById.get(id)
+      if (!question?.interaction || !uniqueIds.has(id) || !isRecord(rawPlacements)) return null
+      const targetIds = new Set(question.interaction.targets.map((target) => target.id))
+      const itemIds = new Set(question.interaction.items.map((item) => item.id))
+      const entries = Object.entries(rawPlacements)
+      if (
+        entries.some(([targetId, itemId]) =>
+          !targetIds.has(targetId) ||
+          typeof itemId !== 'string' ||
+          !itemIds.has(itemId)) ||
+        (question.interaction.kind === 'order' &&
+          new Set(entries.map(([, itemId]) => itemId)).size !== entries.length)
+      ) {
+        return null
+      }
+      placementsByQuestion[id] = {}
+      for (const [targetId, itemId] of entries) {
+        if (typeof itemId !== 'string') return null
+        placementsByQuestion[id][targetId] = itemId
+      }
+    }
   }
 
   return {
@@ -259,8 +386,12 @@ export function validateActiveSession(value: unknown, exam: Exam): ActiveSession
     currentIndex,
     answers: validatedAnswers,
     selectedOptions: [...selectedOptions] as string[],
+    selectedOptionsByQuestion,
+    placementsByQuestion,
     solutionRevealed,
     mode,
+    shuffleOptions: typeof value.shuffleOptions === 'boolean' ? value.shuffleOptions : true,
+    shuffleSeed: typeof shuffleSeed === 'string' ? shuffleSeed : updatedAt,
     secondsLeft,
     deadlineAt: typeof deadlineAt === 'string' ? deadlineAt : null,
     updatedAt,

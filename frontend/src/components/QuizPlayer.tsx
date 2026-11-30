@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
@@ -14,6 +14,7 @@ import {
 import type { Exam } from '../domain/exam'
 import { getRemainingSeconds } from '../domain/studyProgress'
 import { useQuizSession } from '../hooks/useQuizSession'
+import { DragDropInteraction } from './DragDropInteraction'
 import {
   translateQuestion,
   type QuestionTranslation,
@@ -44,6 +45,17 @@ function resolveImageSource(image: string): string {
     : image
 }
 
+function createSeededRandom(seed: string): () => number {
+  let state = 0
+  for (const character of seed) {
+    state = (Math.imul(state, 31) + character.charCodeAt(0)) >>> 0
+  }
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+    return state / 0x100000000
+  }
+}
+
 export function QuizPlayer({
   exam,
   session,
@@ -53,6 +65,13 @@ export function QuizPlayer({
 }: QuizPlayerProps) {
   const question = session.currentQuestion
   const isExamMode = session.mode === 'exam'
+  const {
+    isActive: sessionIsActive,
+    navigateToQuestion,
+    questionCount,
+    questionIndex,
+    shuffleSeed,
+  } = session
   const [now, setNow] = useState<number | null>(null)
   const [translations, setTranslations] = useState<Record<string, QuestionTranslation>>({})
   const [loadingTranslations, setLoadingTranslations] = useState<string[]>([])
@@ -68,6 +87,18 @@ export function QuizPlayer({
     )
     : null
   const timeExpired = isExamMode && remainingSeconds === 0
+  const displayOptions = useMemo(() => {
+    const options = question?.options.map((option, originalIndex) => ({ option, originalIndex })) ?? []
+    if (!session.shuffleOptions) return options
+    const random = createSeededRandom(`${shuffleSeed}:${question?.id ?? ''}`)
+    for (let index = options.length - 1; index > 0; index -= 1) {
+      const swapIndex = Math.floor(random() * (index + 1))
+      const currentOption = options[index]
+      options[index] = options[swapIndex]
+      options[swapIndex] = currentOption
+    }
+    return options
+  }, [question, session.shuffleOptions, shuffleSeed])
 
   useEffect(() => {
     if (!isExamMode || !session.deadlineAt) return
@@ -84,6 +115,31 @@ export function QuizPlayer({
     onComplete(true)
   }, [onComplete, timeExpired])
 
+  useEffect(() => {
+    if (!sessionIsActive) return
+    const navigate = (event: KeyboardEvent) => {
+      if (
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        (event.target instanceof HTMLElement &&
+          (event.target.isContentEditable ||
+            ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName)))
+      ) {
+        return
+      }
+      if (event.key === 'ArrowLeft' && questionIndex > 0) {
+        event.preventDefault()
+        navigateToQuestion(questionIndex - 1)
+      } else if (event.key === 'ArrowRight' && questionIndex < questionCount - 1) {
+        event.preventDefault()
+        navigateToQuestion(questionIndex + 1)
+      }
+    }
+    window.addEventListener('keydown', navigate)
+    return () => window.removeEventListener('keydown', navigate)
+  }, [navigateToQuestion, questionCount, questionIndex, sessionIsActive])
+
   if (!question) {
     return (
       <main className="app-shell">
@@ -95,7 +151,8 @@ export function QuizPlayer({
     )
   }
 
-  const visual = question.type === 'hotspot' || question.type === 'drag-drop'
+  const visual = question.type === 'hotspot' ||
+    (question.type === 'drag-drop' && !question.interaction)
   const images = question.images ?? []
   const questionTranslationKey = JSON.stringify([
     exam.source_file,
@@ -224,6 +281,25 @@ export function QuizPlayer({
             aria-label={`Pregunta ${session.questionIndex + 1} de ${session.questionCount}`}
           />
         </div>
+        <nav className="question-navigation" aria-label="Navegar por preguntas">
+          <button
+            className="secondary-button"
+            type="button"
+            disabled={session.questionIndex === 0}
+            onClick={() => session.navigateToQuestion(session.questionIndex - 1)}
+          >
+            <ArrowLeft size={14} /> Anterior
+          </button>
+          <span>{session.answers.length} respondidas</span>
+          <button
+            className="secondary-button"
+            type="button"
+            disabled={session.questionIndex === session.questionCount - 1}
+            onClick={() => session.navigateToQuestion(session.questionIndex + 1)}
+          >
+            Siguiente <ArrowRight size={14} />
+          </button>
+        </nav>
 
         {session.storageError && (
           <p className="storage-message" role="alert">
@@ -302,7 +378,52 @@ export function QuizPlayer({
             </div>
           )}
 
-          {visual ? (
+          {question.interaction ? (
+            <div className="quiz-options" role="group" aria-label="Actividad de ordenar o relacionar">
+              <DragDropInteraction
+                interaction={question.interaction}
+                placements={session.currentPlacements}
+                disabled={Boolean(session.currentAnswer) || timeExpired}
+                onPlace={session.setPlacement}
+              />
+              {session.currentAnswer && !isExamMode && (
+                <div className="explanation-panel" aria-live="polite">
+                  <p className="card-kicker">
+                    {session.currentAnswer.correct ? 'RESPUESTA ACERTADA' : 'RESPUESTA INCORRECTA'}
+                  </p>
+                  <p>
+                    {question.interaction.targets.map((target) => {
+                      const correctItem = question.interaction?.items.find(
+                        (item) => item.id === question.interaction?.correct_placements[target.id],
+                      )
+                      return `${target.label}: ${correctItem?.text ?? ''}`
+                    }).join('\n')}
+                  </p>
+                  {question.explanation && <p>{question.explanation}</p>}
+                </div>
+              )}
+              {session.currentAnswer && isExamMode && (
+                <p className="exam-answer-saved" role="status">
+                  Respuesta guardada. La corrección aparecerá al terminar el simulacro.
+                </p>
+              )}
+              {!session.currentAnswer && (
+                <button
+                  className="primary-button"
+                  type="button"
+                  disabled={
+                    question.interaction.targets.some(
+                      (target) => !session.currentPlacements[target.id],
+                    ) || timeExpired
+                  }
+                  onClick={session.submitInteraction}
+                >
+                  {isExamMode ? 'Guardar respuesta' : 'Comprobar respuesta'}
+                  <Check size={16} />
+                </button>
+              )}
+            </div>
+          ) : visual ? (
             <div className="visual-answer">
               {isExamMode && !session.solutionRevealed && (
                 <p className="muted-copy">
@@ -364,11 +485,14 @@ export function QuizPlayer({
               {question.type === 'multiple' && (
                 <p className="muted-copy">Selecciona todas las opciones que correspondan.</p>
               )}
-              {question.options.map((option, optionIndex) => {
+              {displayOptions.map(({ option, originalIndex }, optionIndex) => {
                 const selected = session.selectedOptions.includes(option.id)
                 const showFeedback = !isExamMode && session.solutionRevealed
                 const correct = showFeedback && question.correct_answers.includes(option.id)
                 const incorrect = showFeedback && selected && !correct
+                const optionLabel = session.shuffleOptions
+                  ? String.fromCharCode(65 + optionIndex)
+                  : option.id
                 return (
                   <button
                     className={`quiz-option${selected ? ' is-selected' : ''}${correct ? ' is-correct' : ''}${incorrect ? ' is-incorrect' : ''}`}
@@ -378,10 +502,10 @@ export function QuizPlayer({
                     disabled={Boolean(session.currentAnswer) || timeExpired}
                     onClick={() => session.selectOption(option.id)}
                   >
-                    <span className="option-id">{option.id}</span>
+                    <span className="option-id">{optionLabel}</span>
                       <span>
                         {isTranslationVisible && translatedQuestion
-                          ? translatedQuestion.optionTexts[optionIndex] ?? option.text
+                          ? translatedQuestion.optionTexts[originalIndex] ?? option.text
                           : option.text}
                       </span>
                   </button>

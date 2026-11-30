@@ -1,6 +1,7 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import type { Exam } from '../domain/exam'
 import type { Question } from '../domain/question'
+import { matchesInteractionSolution } from '../domain/question'
 import type { QuizAnswer } from '../domain/quiz'
 import {
   createActiveSession,
@@ -31,9 +32,13 @@ type SessionState = {
   questionIds: number[]
   questionIndex: number
   selectedOptions: string[]
+  selectedOptionsByQuestion: Record<number, string[]>
+  placementsByQuestion: Record<number, Record<string, string>>
   solutionRevealed: boolean
   answers: QuizAnswer[]
   mode: StudyMode
+  shuffleOptions: boolean
+  shuffleSeed: string
   secondsLeft: number | null
   deadlineAt: string | null
   updatedAt: string
@@ -56,9 +61,13 @@ function createIdleSession(): SessionState {
     questionIds: [],
     questionIndex: 0,
     selectedOptions: [],
+    selectedOptionsByQuestion: {},
+    placementsByQuestion: {},
     solutionRevealed: false,
     answers: [],
     mode: 'practice',
+    shuffleOptions: true,
+    shuffleSeed: '',
     secondsLeft: null,
     deadlineAt: null,
     updatedAt: new Date().toISOString(),
@@ -107,8 +116,12 @@ function toActiveSession(session: SessionState): ActiveSession {
     currentIndex: session.questionIndex,
     answers: session.answers,
     selectedOptions: session.selectedOptions,
+    selectedOptionsByQuestion: session.selectedOptionsByQuestion,
+    placementsByQuestion: session.placementsByQuestion,
     solutionRevealed: session.solutionRevealed,
     mode: session.mode,
+    shuffleOptions: session.shuffleOptions,
+    shuffleSeed: session.shuffleSeed,
     secondsLeft: session.secondsLeft,
     deadlineAt: session.deadlineAt,
     updatedAt: session.updatedAt,
@@ -122,9 +135,13 @@ function fromActiveSession(activeSession: ActiveSession): SessionState {
     questionIds: activeSession.questionIds,
     questionIndex: activeSession.currentIndex,
     selectedOptions: activeSession.selectedOptions,
+    selectedOptionsByQuestion: activeSession.selectedOptionsByQuestion,
+    placementsByQuestion: activeSession.placementsByQuestion,
     solutionRevealed: activeSession.solutionRevealed,
     answers: activeSession.answers,
     mode: activeSession.mode,
+    shuffleOptions: activeSession.shuffleOptions,
+    shuffleSeed: activeSession.shuffleSeed,
     secondsLeft: activeSession.secondsLeft,
     deadlineAt: activeSession.deadlineAt,
     updatedAt: activeSession.updatedAt,
@@ -171,6 +188,12 @@ export function useQuizSession(exam: Exam | null) {
   const currentAnswer = currentQuestion
     ? model.session.answers.find((answer) => answer.questionId === currentQuestion.id) ?? null
     : null
+  const currentPlacements = useMemo(
+    () => currentQuestion
+      ? model.session.placementsByQuestion[currentQuestion.id] ?? {}
+      : {},
+    [currentQuestion, model.session.placementsByQuestion],
+  )
   const progress = model.sourceFile === exam?.source_file ? model.progress : null
   const isFlagged = Boolean(progress && currentQuestion && progress.flaggedIds.includes(currentQuestion.id))
 
@@ -179,9 +202,11 @@ export function useQuizSession(exam: Exam | null) {
     size: BatchSize,
     mode: StudyMode = 'practice',
     timeLimitMinutes: number | null = null,
+    searchQuery = '',
+    shuffleOptions = true,
   ): number => {
     if (!exam || !model.ready || !model.progress) return 0
-    const questionIds = selectDailyQuestionIds(exam, model.progress, source, size)
+    const questionIds = selectDailyQuestionIds(exam, model.progress, source, size, searchQuery)
     if (questionIds.length === 0) return 0
 
     const now = new Date().toISOString()
@@ -192,7 +217,7 @@ export function useQuizSession(exam: Exam | null) {
       ? null
       : new Date(Date.parse(now) + secondsLeft * 1000).toISOString()
     const session = fromActiveSession(
-      createActiveSession(questionIds, mode, secondsLeft, now, deadlineAt),
+      createActiveSession(questionIds, mode, secondsLeft, now, deadlineAt, shuffleOptions),
     )
     const progress = {
       ...markQuestionSeen(model.progress, questionIds[0]),
@@ -298,7 +323,15 @@ export function useQuizSession(exam: Exam | null) {
         ? model.session.selectedOptions.filter((selected) => selected !== optionId)
         : [...model.session.selectedOptions, optionId]
     const now = new Date().toISOString()
-    const session = { ...model.session, selectedOptions, updatedAt: now }
+    const session = {
+      ...model.session,
+      selectedOptions,
+      selectedOptionsByQuestion: {
+        ...model.session.selectedOptionsByQuestion,
+        [currentQuestion.id]: selectedOptions,
+      },
+      updatedAt: now,
+    }
     const progress = model.progress
       ? { ...model.progress, activeSession: toActiveSession(session), updatedAt: now }
       : null
@@ -349,6 +382,45 @@ export function useQuizSession(exam: Exam | null) {
     recordAnswer(answersMatch(model.session.selectedOptions, currentQuestion.correct_answers))
   }, [currentQuestion, model.session.selectedOptions, recordAnswer])
 
+  const setPlacement = useCallback((targetId: string, itemId: string | null) => {
+    const interaction = currentQuestion?.interaction
+    if (
+      !interaction ||
+      !model.session.active ||
+      currentAnswer ||
+      !interaction.targets.some((target) => target.id === targetId) ||
+      (itemId !== null && !interaction.items.some((item) => item.id === itemId))
+    ) {
+      return
+    }
+
+    const placements = { ...currentPlacements }
+    if (itemId === null) {
+      delete placements[targetId]
+    } else if (interaction.kind === 'order') {
+      for (const [placedTarget, placedItem] of Object.entries(placements)) {
+        if (placedItem === itemId) delete placements[placedTarget]
+      }
+    }
+    if (itemId !== null) placements[targetId] = itemId
+    const placementsByQuestion = {
+      ...model.session.placementsByQuestion,
+      [currentQuestion.id]: placements,
+    }
+    const now = new Date().toISOString()
+    const session = { ...model.session, placementsByQuestion, updatedAt: now }
+    const progress = model.progress
+      ? { ...model.progress, activeSession: toActiveSession(session), updatedAt: now }
+      : null
+    commitModel({ ...model, progress, session })
+  }, [commitModel, currentAnswer, currentPlacements, currentQuestion, model])
+
+  const submitInteraction = useCallback(() => {
+    const interaction = currentQuestion?.interaction
+    if (!interaction || interaction.targets.some((target) => !currentPlacements[target.id])) return
+    recordAnswer(matchesInteractionSolution(interaction, currentPlacements))
+  }, [currentPlacements, currentQuestion, recordAnswer])
+
   const advance = useCallback(() => {
     if (!currentQuestion || !currentAnswer || !model.progress) return
     const nextIndex = model.session.questionIndex + 1
@@ -359,7 +431,7 @@ export function useQuizSession(exam: Exam | null) {
     const session = {
       ...model.session,
       questionIndex: nextIndex,
-      selectedOptions: [],
+      selectedOptions: model.session.selectedOptionsByQuestion[nextQuestionId] ?? [],
       solutionRevealed: false,
       updatedAt: now,
     }
@@ -370,6 +442,33 @@ export function useQuizSession(exam: Exam | null) {
     }
     commitModel({ ...model, progress, session })
   }, [commitModel, currentAnswer, currentQuestion, model])
+
+  const navigateToQuestion = useCallback((index: number) => {
+    if (
+      !model.session.active ||
+      !model.progress ||
+      index < 0 ||
+      index >= model.session.questionIds.length
+    ) {
+      return
+    }
+
+    const now = new Date().toISOString()
+    const questionId = model.session.questionIds[index]
+    const session = {
+      ...model.session,
+      questionIndex: index,
+      selectedOptions: model.session.selectedOptionsByQuestion[questionId] ?? [],
+      solutionRevealed: model.session.answers.some((answer) => answer.questionId === questionId),
+      updatedAt: now,
+    }
+    const progress = {
+      ...markQuestionSeen(model.progress, questionId),
+      activeSession: toActiveSession(session),
+      updatedAt: now,
+    }
+    commitModel({ ...model, progress, session })
+  }, [commitModel, model])
 
   const finish = useCallback((timeExpired = false): QuizAnswer[] => {
     const now = new Date().toISOString()
@@ -417,6 +516,7 @@ export function useQuizSession(exam: Exam | null) {
         model.session.secondsLeft,
         now,
         deadlineAt,
+        model.session.shuffleOptions,
       ),
     )
     const progress = {
@@ -446,9 +546,14 @@ export function useQuizSession(exam: Exam | null) {
     questionIds: model.session.questionIds,
     questionCount: model.session.questionIds.length,
     selectedOptions: model.session.selectedOptions,
+    selectedOptionsByQuestion: model.session.selectedOptionsByQuestion,
+    currentPlacements,
+    placementsByQuestion: model.session.placementsByQuestion,
     solutionRevealed: model.session.solutionRevealed,
     answers: model.session.answers,
     mode: model.session.mode,
+    shuffleOptions: model.session.shuffleOptions,
+    shuffleSeed: model.session.shuffleSeed,
     secondsLeft: model.session.secondsLeft,
     deadlineAt: model.session.deadlineAt,
     currentAnswer,
@@ -459,10 +564,13 @@ export function useQuizSession(exam: Exam | null) {
     progressReady: model.ready && model.sourceFile === exam?.source_file,
     storageError: model.storageError,
     selectOption,
+    setPlacement,
     revealSolution,
     recordAnswer,
     submitAnswer,
+    submitInteraction,
     advance,
+    navigateToQuestion,
     startDailySession,
     resumeSession,
     importHandoffProgress,

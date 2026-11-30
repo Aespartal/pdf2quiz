@@ -9,6 +9,8 @@ import {
   LockKeyhole,
   RotateCcw,
   RotateCw,
+  Search,
+  Shuffle,
 } from 'lucide-react'
 import type { Exam } from '../domain/exam'
 import {
@@ -30,6 +32,8 @@ type ExamReadyScreenProps = {
     size: BatchSize,
     mode: StudyMode,
     timeLimitMinutes: number | null,
+    searchQuery: string,
+    shuffleOptions: boolean,
   ) => void
   onResumeSession: () => void
   onDiscardSession: () => void
@@ -40,6 +44,7 @@ const studySources: { value: StudySource; label: string; description: string }[]
   { value: 'pending', label: 'Pendientes', description: 'Preguntas que aún no has visto' },
   { value: 'review', label: 'Repaso', description: 'Preguntas falladas o marcadas' },
   { value: 'all', label: 'Todas', description: 'Simulacro global del examen' },
+  { value: 'search', label: 'Buscar', description: 'Preguntas que contienen tu búsqueda' },
 ]
 
 const batchSizes: { value: BatchSize; label: string }[] = [
@@ -68,9 +73,20 @@ export function ExamReadyScreen({
   const [studyMode, setStudyMode] = useState<StudyMode>('practice')
   const [timeLimitEnabled, setTimeLimitEnabled] = useState(true)
   const [timeLimitMinutes, setTimeLimitMinutes] = useState('120')
+  const [searchQuery, setSearchQuery] = useState('')
+  const [shuffleOptions, setShuffleOptions] = useState(true)
   const pendingCount = selectDailyQuestionIds(exam, progress, 'pending', 'all').length
-  const availableCount = selectDailyQuestionIds(exam, progress, studySource, 'all').length
+  const searchMatchCount = selectDailyQuestionIds(exam, progress, 'search', 'all', searchQuery).length
+  const availableCount = selectDailyQuestionIds(
+    exam,
+    progress,
+    studySource,
+    'all',
+    searchQuery,
+  ).length
   const masteredCount = progress.masteredIds.length
+  const boxOneCount = Object.values(progress.boxLevels).filter((level) => level === 1).length
+  const boxTwoCount = Object.values(progress.boxLevels).filter((level) => level === 2).length
   const activeSession = progress.activeSession
   const canReset = masteredCount === exam.questions.length && exam.questions.length > 0
   const customCount = Number(customQuestionCount)
@@ -130,6 +146,8 @@ export function ExamReadyScreen({
           />
           <div className="study-progress-stats">
             <span><strong>{pendingCount}</strong> pendientes</span>
+            <span><strong>{boxOneCount}</strong> caja 1</span>
+            <span><strong>{boxTwoCount}</strong> caja 2</span>
             <span><strong>{progress.failedIds.length}</strong> falladas</span>
             <span><strong>{progress.flaggedIds.length}</strong> marcadas</span>
           </div>
@@ -162,6 +180,22 @@ export function ExamReadyScreen({
             <p className="card-kicker">SIGUIENTE TANDA</p>
             <h2 id="daily-plan-title">¿Qué quieres estudiar hoy?</h2>
           </div>
+          <label className="question-search">
+            <span><Search size={15} /> Buscar preguntas</span>
+            <input
+              type="search"
+              value={searchQuery}
+              placeholder="Ej. audit log, Enterprise, IP indemnity"
+              aria-label="Buscar en enunciados, opciones y explicaciones"
+              disabled={Boolean(activeSession)}
+              onChange={(event) => setSearchQuery(event.currentTarget.value)}
+            />
+            <small>
+              {searchQuery.trim()
+                ? `${searchMatchCount} coincidencias en el banco`
+                : 'Busca conceptos en el enunciado, las opciones y la explicación.'}
+            </small>
+          </label>
           <fieldset className="study-source-options" disabled={Boolean(activeSession)}>
             <legend className="visually-hidden">Origen de las preguntas</legend>
             {studySources.map((source) => (
@@ -170,6 +204,7 @@ export function ExamReadyScreen({
                 key={source.value}
                 type="button"
                 aria-pressed={studySource === source.value}
+                disabled={source.value === 'search' && searchMatchCount === 0}
                 onClick={() => setStudySource(source.value)}
               >
                 <strong>{source.label}</strong>
@@ -177,6 +212,11 @@ export function ExamReadyScreen({
               </button>
             ))}
           </fieldset>
+          {studySource === 'search' && searchMatchCount === 0 && (
+            <p className="form-validation-message" role="status">
+              Escribe un término para buscar preguntas del examen.
+            </p>
+          )}
 
           <div className="batch-size-picker" aria-label="Tamaño de la tanda">
             <span>Tamaño</span>
@@ -250,6 +290,20 @@ export function ExamReadyScreen({
             </button>
           </fieldset>
 
+          <label className="shuffle-options-toggle">
+            <input
+              type="checkbox"
+              checked={shuffleOptions}
+              disabled={Boolean(activeSession)}
+              onChange={(event) => setShuffleOptions(event.currentTarget.checked)}
+            />
+            <Shuffle size={15} />
+            <span>
+              <strong>Mezclar opciones</strong>
+              <small>Baraja las alternativas en cada tanda.</small>
+            </span>
+          </label>
+
           {studyMode === 'exam' && (
             <div className="exam-timer-settings">
               <label className="timer-toggle">
@@ -306,6 +360,8 @@ export function ExamReadyScreen({
                 selectedBatchSize,
                 studyMode,
                 studyMode === 'exam' && timeLimitEnabled ? parsedTimeLimit : null,
+                searchQuery,
+                shuffleOptions,
               )}
             >
               {studyMode === 'exam' ? 'Empezar simulacro' : 'Empezar tanda'}

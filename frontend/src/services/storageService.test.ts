@@ -104,10 +104,35 @@ describe('exam progress storage', () => {
       ...createEmptyExamProgress(exam.source_file, '2026-11-30T09:00:00.000Z'),
       seenIds: [11],
       masteredIds: [11],
+      boxLevels: { 11: 3 },
+      correctStreaks: { 11: 2 },
     }
 
     saveExamProgress(exam, progress)
 
     expect(readExamProgress(exam)).toEqual(progress)
+  })
+
+  it('upgrades saved progress without levels from existing mastery and failure states', () => {
+    localStorage.setItem('pdf2quiz.examProgress.v1', JSON.stringify({
+      version: 1,
+      exams: {
+        'sample.pdf': {
+          sourceFile: exam.source_file,
+          seenIds: [11, 27],
+          masteredIds: [11],
+          failedIds: [27],
+          flaggedIds: [],
+          activeSession: null,
+          updatedAt: '2026-11-30T09:00:00.000Z',
+        },
+      },
+      legacyImported: ['sample.pdf'],
+    }))
+
+    expect(readExamProgress(exam)).toMatchObject({
+      boxLevels: { 11: 3, 27: 1 },
+      correctStreaks: { 11: 2, 27: 0 },
+    })
   })
 })

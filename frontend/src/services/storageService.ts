@@ -87,9 +87,61 @@ export function validateExamProgress(value: unknown, exam: Exam): ExamProgress {
   }
   const seen = new Set(seenIds)
   const mastered = new Set(masteredIds)
+  const boxLevels: Record<number, number> = {}
+  const correctStreaks: Record<number, number> = {}
+  const readQuestionState = (
+    field: unknown,
+    target: Record<number, number>,
+    min: number,
+    max: number,
+  ): boolean => {
+    if (!isRecord(field)) return false
+    for (const [rawId, level] of Object.entries(field)) {
+      const id = Number(rawId)
+      if (
+        !Number.isInteger(id) ||
+        !validIds.has(id) ||
+        typeof level !== 'number' ||
+        !Number.isInteger(level) ||
+        level < min ||
+        level > max
+      ) {
+        return false
+      }
+      target[id] = level
+    }
+    return true
+  }
+  const hasBoxLevels = value.boxLevels !== undefined
+  const hasCorrectStreaks = value.correctStreaks !== undefined
+  if (
+    (hasBoxLevels && !readQuestionState(value.boxLevels, boxLevels, 1, 3)) ||
+    (hasCorrectStreaks && !readQuestionState(value.correctStreaks, correctStreaks, 0, 2))
+  ) {
+    throw new Error('El progreso de este examen contiene niveles de repaso no válidos.')
+  }
+  if (!hasBoxLevels) {
+    for (const id of masteredIds) boxLevels[id] = 3
+    for (const id of failedIds) boxLevels[id] = 1
+  }
+  if (!hasCorrectStreaks) {
+    for (const [rawId, level] of Object.entries(boxLevels)) {
+      correctStreaks[Number(rawId)] = level === 1 ? 0 : level - 1
+    }
+  }
   if (
     failedIds.some((id) => mastered.has(id)) ||
-    [...masteredIds, ...failedIds, ...flaggedIds].some((id) => !seen.has(id))
+    [...masteredIds, ...failedIds, ...flaggedIds].some((id) => !seen.has(id)) ||
+    masteredIds.some((id) => boxLevels[id] !== 3) ||
+    failedIds.some((id) => boxLevels[id] !== 1) ||
+    Object.entries(boxLevels).some(([id, level]) =>
+      (level === 3) !== mastered.has(Number(id))) ||
+    Object.entries(correctStreaks).some(([id, streak]) =>
+      (boxLevels[Number(id)] ?? 0) > 0 && (
+        (boxLevels[Number(id)] === 1 && streak !== 0) ||
+        (boxLevels[Number(id)] === 2 && streak !== 1) ||
+        (boxLevels[Number(id)] === 3 && streak !== 2)
+      ))
   ) {
     throw new Error('El progreso de este examen contiene estados incompatibles.')
   }
@@ -100,6 +152,8 @@ export function validateExamProgress(value: unknown, exam: Exam): ExamProgress {
     masteredIds: [...new Set(masteredIds)],
     failedIds: [...new Set(failedIds)],
     flaggedIds: [...new Set(flaggedIds)],
+    boxLevels,
+    correctStreaks,
     activeSession: activeSession === null ? null : validateActiveSession(activeSession, exam),
     updatedAt,
   }
@@ -121,6 +175,8 @@ function migrateFailedQuestionHistory(exam: Exam): ExamProgress {
     ...createEmptyExamProgress(exam.source_file),
     seenIds: failedIds,
     failedIds,
+    boxLevels: Object.fromEntries(failedIds.map((id) => [id, 1])),
+    correctStreaks: Object.fromEntries(failedIds.map((id) => [id, 0])),
   }
 }
 

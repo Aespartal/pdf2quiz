@@ -8,7 +8,8 @@ Convert IT certification exam PDFs (VCE / PassLeader formats) into an interactiv
 - **Python CLI Parser:** Batch-convert exam PDFs into validated JSON schemas (`PyMuPDF` + `Pydantic v2`) and automatically extract embedded images for visual questions.
 - **Full Question Type Support:**
   - **Single & Multiple Choice:** Automatic detection of single-answer and multi-answer (`Answer: AD`) questions.
-  - **Hotspot & Drag-and-Drop:** Preserves visual/interactive questions alongside their embedded diagrams and official explanations with self-assessment controls.
+  - **Hotspot & Visual Drag-and-Drop:** Preserves visual questions alongside their embedded diagrams and official explanations with self-assessment controls.
+  - **Textual Ordering & Matching:** The Python CLI converts clearly numbered steps and complete `Box N` mappings into accessible, interactive questions; ambiguous questions remain visual.
 - **Two Study Modes:**
   - **Practice Mode:** Instant feedback after every answer with detailed explanations.
   - **Exam Simulation Mode:** Configurable countdown timer, free navigation grid, question flagging, and scaled scoring (0–1000 scale, 700 passing threshold).
@@ -102,7 +103,27 @@ Both the Python CLI and the browser parser produce the exact same validated JSON
 }
 ```
 
-Visual questions use `type: "hotspot"` or `type: "drag-drop"`, empty `options` and `correct_answers`, a non-empty `explanation`, and optional `images`. The CLI writes embedded images to `frontend/public/exam-assets/` and stores relative-to-public references such as `/exam-assets/q152_1.png`; the browser parser renders cropped page regions as in-memory WebP data URLs.
+Visual questions use `type: "hotspot"` or `type: "drag-drop"`, empty `options` and `correct_answers`, a non-empty `explanation`, and optional `images`. The Python CLI may add `interaction` to a `drag-drop` question when it can verify a text structure:
+
+```json
+{
+  "kind": "order",
+  "items": [
+    { "id": "item-1", "text": "Run the CLI" },
+    { "id": "item-2", "text": "Confirm folder trust" }
+  ],
+  "targets": [
+    { "id": "position-1", "label": "1" },
+    { "id": "position-2", "label": "2" }
+  ],
+  "correct_placements": {
+    "position-1": "item-1",
+    "position-2": "item-2"
+  }
+}
+```
+
+Use `kind: "order"` for sequences and `kind: "match"` for matching requirements to items. For `order`, every item must appear exactly once; `match` may reuse an item. The CLI currently recognizes sequential `Step N:` lines in an ordering explanation and complete `Box N:` answers aligned with requirement bullets for matching. It does not infer missing answers, run OCR, or use an AI model; unsupported or incomplete visual questions remain visual and produce a warning. Imported JSON supports these interactions in the browser; direct browser PDF parsing continues to preserve visual questions. The CLI writes embedded images to `frontend/public/exam-assets/` and stores relative-to-public references such as `/exam-assets/q152_1.png`; the browser parser renders cropped page regions as in-memory WebP data URLs.
 
 ---
 

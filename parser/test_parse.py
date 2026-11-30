@@ -1,8 +1,10 @@
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 
 from pydantic import ValidationError
 
-from models import Question
+from models import DragDropInteraction, Question
 from parse import parse_question_block
 
 
@@ -99,6 +101,154 @@ class VisualQuestionParsingTests(unittest.TestCase):
 
         self.assertEqual(question.type, "single")
         self.assertEqual(question.images, [])
+
+
+class TextualDragDropParsingTests(unittest.TestCase):
+    def test_extracts_only_explicitly_numbered_steps(self) -> None:
+        question = parse_question_block(
+            1,
+            "153",
+            """
+            Drag and Drop Question
+            Which actions should you perform in sequence?
+            Answer:
+            Explanation:
+            Step 1: Run the CLI
+            Starts the interactive session.
+            Step 2: Confirm folder trust
+            Allows project files to be used.
+            Step 3: Sign in
+            Completes authentication.
+            """,
+        )
+
+        self.assertIsNotNone(question)
+        assert question is not None
+        self.assertIsNotNone(question.interaction)
+        assert question.interaction is not None
+        self.assertEqual(question.interaction.kind, "order")
+        self.assertEqual(
+            [item.text for item in question.interaction.items],
+            ["Run the CLI", "Confirm folder trust", "Sign in"],
+        )
+        self.assertEqual(
+            question.interaction.correct_placements,
+            {
+                "position-1": "item-1",
+                "position-2": "item-2",
+                "position-3": "item-3",
+            },
+        )
+
+    def test_matches_box_answers_to_each_requirement(self) -> None:
+        question = parse_question_block(
+            1,
+            "156",
+            """
+            Drag and Drop Question
+            Which command should you run for each requirement?
+            - Lists previous sessions
+            - Resumes the latest session
+            Answer:
+            Explanation:
+            Box 1: copilot --resume
+            Lists recent interactive sessions.
+            Box 2: copilot --continue
+            Resumes the most recent session.
+            """,
+        )
+
+        self.assertIsNotNone(question)
+        assert question is not None
+        self.assertIsNotNone(question.interaction)
+        assert question.interaction is not None
+        self.assertEqual(question.interaction.kind, "match")
+        self.assertEqual(
+            question.interaction.correct_placements,
+            {"target-1": "item-1", "target-2": "item-2"},
+        )
+        self.assertEqual(
+            [target.label for target in question.interaction.targets],
+            ["Lists previous sessions", "Resumes the latest session"],
+        )
+
+    def test_keeps_visual_question_when_box_answers_are_incomplete(self) -> None:
+        output = StringIO()
+        with redirect_stdout(output):
+            question = parse_question_block(
+                1,
+                "172",
+                """
+                Drag and Drop Question
+                What should you configure for each requirement?
+                - Exclude a folder
+                - Disable indexing
+                - Enable assistance
+                Answer:
+                Explanation:
+                Box 1: Content Exclusion
+                Box 2: Disable indexing
+                """,
+            )
+
+        self.assertIsNotNone(question)
+        assert question is not None
+        self.assertEqual(question.type, "drag-drop")
+        self.assertIsNone(question.interaction)
+        self.assertIn("estructura textual insuficiente", output.getvalue())
+
+    def test_rejects_ordering_solution_with_missing_step_numbers(self) -> None:
+        output = StringIO()
+        with redirect_stdout(output):
+            question = parse_question_block(
+                1,
+                "1",
+                """
+                Drag and Drop Question
+                Arrange the actions in the correct order.
+                Answer:
+                Explanation:
+                Step 1: First action
+                Step 3: Last action
+                """,
+            )
+
+        self.assertIsNotNone(question)
+        assert question is not None
+        self.assertIsNone(question.interaction)
+
+
+class DragDropInteractionValidationTests(unittest.TestCase):
+    def test_rejects_incomplete_and_duplicate_order_placements(self) -> None:
+        with self.assertRaises(ValidationError):
+            DragDropInteraction(
+                kind="order",
+                items=[
+                    {"id": "a", "text": "First"},
+                    {"id": "b", "text": "Second"},
+                ],
+                targets=[
+                    {"id": "one", "label": "1"},
+                    {"id": "two", "label": "2"},
+                ],
+                correct_placements={"one": "a", "two": "a"},
+            )
+
+    def test_match_can_reuse_an_item_for_multiple_targets(self) -> None:
+        interaction = DragDropInteraction(
+            kind="match",
+            items=[
+                {"id": "a", "text": "Shared command"},
+                {"id": "b", "text": "Other command"},
+            ],
+            targets=[
+                {"id": "one", "label": "First requirement"},
+                {"id": "two", "label": "Second requirement"},
+            ],
+            correct_placements={"one": "a", "two": "a"},
+        )
+
+        self.assertEqual(len(interaction.correct_placements), 2)
 
 
 if __name__ == "__main__":

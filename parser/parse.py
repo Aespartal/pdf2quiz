@@ -8,7 +8,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import pymupdf
 from pydantic import ValidationError
-from models import Exam, Option, Question
+from models import (
+    DragDropInteraction,
+    Exam,
+    InteractionItem,
+    InteractionTarget,
+    Option,
+    Question,
+)
 
 
 # Limpieza de cabeceras y pies de página repetitivos (PassLeader, paginación, URLs)
@@ -51,6 +58,75 @@ QUESTION_HEADER_LINE_RE = re.compile(
     r"^(?:QUESTION|PREGUNTA)\s*(?:NO\.?|#)?\s*(\d+)\b",
     re.IGNORECASE,
 )
+ORDERED_STEP_LINE_RE = re.compile(r"^Step\s+(\d+)\s*:\s*(.+?)\s*$", re.IGNORECASE)
+MATCH_BOX_LINE_RE = re.compile(r"^Box\s+(\d+)\s*:\s*(.+?)\s*$", re.IGNORECASE)
+PROMPT_TARGET_LINE_RE = re.compile(r"^[-•]\s+(.+?)\s*$")
+
+
+def extract_drag_drop_interaction(
+    prompt_lines: list[str],
+    explanation_lines: list[str],
+) -> DragDropInteraction | None:
+    prompt = "\n".join(prompt_lines)
+    steps = [
+        (int(match.group(1)), match.group(2).strip())
+        for line in explanation_lines
+        if (match := ORDERED_STEP_LINE_RE.fullmatch(line))
+    ]
+    if re.search(r"\b(?:in sequence|correct order|arrange .*order)\b", prompt, re.IGNORECASE):
+        if len(steps) >= 2 and [number for number, _ in steps] == list(range(1, len(steps) + 1)):
+            items = [
+                InteractionItem(id=f"item-{number}", text=text)
+                for number, text in steps
+            ]
+            targets = [
+                InteractionTarget(id=f"position-{number}", label=str(number))
+                for number, _ in steps
+            ]
+            return DragDropInteraction(
+                kind="order",
+                items=items,
+                targets=targets,
+                correct_placements={
+                    f"position-{number}": f"item-{number}"
+                    for number, _ in steps
+                },
+            )
+
+    target_labels = [
+        match.group(1).strip()
+        for line in prompt_lines
+        if (match := PROMPT_TARGET_LINE_RE.fullmatch(line))
+    ]
+    boxes = [
+        (int(match.group(1)), match.group(2).strip())
+        for line in explanation_lines
+        if (match := MATCH_BOX_LINE_RE.fullmatch(line))
+    ]
+    if (
+        re.search(r"\bfor each requirement\b", prompt, re.IGNORECASE)
+        and len(target_labels) >= 2
+        and len(boxes) == len(target_labels)
+        and [number for number, _ in boxes] == list(range(1, len(boxes) + 1))
+    ):
+        items = [
+            InteractionItem(id=f"item-{number}", text=text)
+            for number, text in boxes
+        ]
+        targets = [
+            InteractionTarget(id=f"target-{index}", label=label)
+            for index, label in enumerate(target_labels, start=1)
+        ]
+        return DragDropInteraction(
+            kind="match",
+            items=items,
+            targets=targets,
+            correct_placements={
+                f"target-{index}": f"item-{number}"
+                for index, (number, _) in enumerate(boxes, start=1)
+            },
+        )
+    return None
 
 
 def extract_full_text(pdf_path: Path) -> str:
@@ -133,6 +209,21 @@ def parse_question_block(index: int, q_number: str, block: str) -> Question | No
     if not prompt_lines:
         return None
 
+    interaction = None
+    if question_type == "drag-drop":
+        try:
+            interaction = extract_drag_drop_interaction(prompt_lines, explanation_lines)
+        except ValidationError as exc:
+            print(
+                f"[WARN] Pregunta {q_number}: no se pudo validar la interacción textual: "
+                f"{exc.errors()[0]['msg']}"
+            )
+        if interaction is None:
+            print(
+                f"[WARN] Pregunta {q_number}: estructura textual insuficiente; "
+                "se conserva como pregunta visual."
+            )
+
     try:
         return Question(
             id=index,
@@ -142,6 +233,7 @@ def parse_question_block(index: int, q_number: str, block: str) -> Question | No
             options=options,
             correct_answers=correct_answers,
             explanation="\n".join(explanation_lines).strip() or None,
+            interaction=interaction,
         )
     except ValidationError as exc:
         print(
@@ -299,7 +391,10 @@ def main() -> None:
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     attach_question_images(args.pdf, questions, args.output.parent / "exam-assets")
-    args.output.write_text(exam.model_dump_json(indent=2), encoding="utf-8")
+    args.output.write_text(
+        exam.model_dump_json(indent=2, exclude_none=True),
+        encoding="utf-8",
+    )
 
     print(f"[OK] Extraídas {len(questions)} preguntas -> {args.output}")
     print(f"[INFO] Bloques omitidos: {skipped}")

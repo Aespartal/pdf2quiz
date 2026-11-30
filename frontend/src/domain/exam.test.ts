@@ -128,4 +128,113 @@ describe('validateExam', () => {
       })
     }
   })
+
+  it('accepts a text-based drag-and-drop interaction', () => {
+    const interaction = {
+      kind: 'match',
+      items: [
+        { id: 'item-a', text: 'copilot --resume' },
+        { id: 'item-b', text: 'copilot --continue' },
+      ],
+      targets: [
+        { id: 'target-a', label: 'List previous sessions' },
+        { id: 'target-b', label: 'Resume the latest session' },
+      ],
+      correct_placements: {
+        'target-a': 'item-a',
+        'target-b': 'item-b',
+      },
+    }
+    const result = validateExam({
+      ...validExam,
+      questions: [{
+        ...validExam.questions[0],
+        type: 'drag-drop',
+        options: [],
+        correct_answers: [],
+        explanation: 'Use each command for its matching requirement.',
+        interaction,
+      }],
+    })
+
+    expect(result.valid).toBe(true)
+    if (result.valid) expect(result.exam.questions[0].interaction).toEqual(interaction)
+  })
+
+  it('allows matching an item to more than one target', () => {
+    const result = validateExam({
+      ...validExam,
+      questions: [{
+        ...validExam.questions[0],
+        type: 'drag-drop',
+        options: [],
+        correct_answers: [],
+        explanation: 'The same item can satisfy both requirements.',
+        interaction: {
+          kind: 'match',
+          items: [{ id: 'item-a', text: 'Shared command' }, { id: 'item-b', text: 'Other command' }],
+          targets: [{ id: 'target-a', label: 'First requirement' }, { id: 'target-b', label: 'Second requirement' }],
+          correct_placements: { 'target-a': 'item-a', 'target-b': 'item-a' },
+        },
+      }],
+    })
+
+    expect(result.valid).toBe(true)
+  })
+
+  it.each([
+    {
+      ...validExam.questions[0],
+      type: 'drag-drop',
+      options: [],
+      correct_answers: [],
+      explanation: 'Order the steps.',
+      interaction: {
+        kind: 'order',
+        items: [{ id: 'a', text: 'First' }, { id: 'b', text: 'Second' }],
+        targets: [{ id: 'one', label: '1' }, { id: 'two', label: '2' }],
+        correct_placements: { one: 'a', two: 'a' },
+      },
+    },
+    {
+      ...validExam.questions[0],
+      type: 'drag-drop',
+      options: [],
+      correct_answers: [],
+      explanation: 'Match the requirements.',
+      interaction: {
+        kind: 'match',
+        items: [{ id: 'a', text: 'First' }, { id: 'a', text: 'Duplicate' }],
+        targets: [{ id: 'one', label: '1' }, { id: 'two', label: '2' }],
+        correct_placements: { one: 'a', two: 'a' },
+      },
+    },
+  ])('rejects invalid interactive placements', (question) => {
+    const result = validateExam({ ...validExam, questions: [question] })
+
+    expect(result.valid).toBe(false)
+    if (!result.valid) expect(result.errors).toContain('Pregunta 1: interaction no es válida.')
+  })
+
+  it('rejects interactive data on non-drag-drop questions', () => {
+    const result = validateExam({
+      ...validExam,
+      questions: [{
+        ...validExam.questions[0],
+        interaction: {
+          kind: 'order',
+          items: [{ id: 'a', text: 'First' }, { id: 'b', text: 'Second' }],
+          targets: [{ id: 'one', label: '1' }, { id: 'two', label: '2' }],
+          correct_placements: { one: 'a', two: 'b' },
+        },
+      }],
+    })
+
+    expect(result.valid).toBe(false)
+    if (!result.valid) {
+      expect(result.errors).toContain(
+        'Pregunta 1: interaction solo se permite en preguntas drag-drop.',
+      )
+    }
+  })
 })

@@ -67,15 +67,18 @@ function getExamIdentity(exam: Exam): string {
     exam.title,
     exam.source_file,
     exam.total_questions,
-    exam.questions.map((question) => [
-      question.id,
-      question.number,
-      question.type,
-      question.prompt,
-      question.options.map((option) => [option.id, option.text]),
-      question.correct_answers,
-      question.explanation,
-    ]),
+    exam.questions.map((question) => {
+      const base = [
+        question.id,
+        question.number,
+        question.type,
+        question.prompt,
+        question.options.map((option) => [option.id, option.text]),
+        question.correct_answers,
+        question.explanation,
+      ]
+      return question.interaction ? [...base, question.interaction] : base
+    }),
   ])
 }
 
