@@ -85,14 +85,17 @@ export function ShareSessionDialog({
           <div className="share-qr-panel">
             <QRCodeSVG
               value={url}
-              size={280}
+              size={420}
               level="L"
-              marginSize={3}
+              marginSize={4}
+              shapeRendering="crispEdges"
               title="Código QR con el progreso local de la sesión"
-              bgColor="#f4f4f5"
-              fgColor="#09090b"
+              bgColor="#ffffff"
+              fgColor="#000000"
             />
-            <p className="share-scan-label">Escanea con la cámara del móvil</p>
+            <p className="share-scan-label">
+              Escanea con la cámara del móvil. Si no lo detecta, sube el brillo y acerca la cámara.
+            </p>
             {window.location.hostname === 'localhost' && (
               <p className="share-expiry">
                 Esta dirección local no se abrirá desde el móvil. Usa la versión publicada para

@@ -989,8 +989,8 @@ button:focus-visible {
 }
 
 .share-dialog {
-  width: min(460px, 100%);
-  max-height: min(760px, 92vh);
+  width: min(540px, 100%);
+  max-height: min(850px, 94vh);
   padding: 26px;
   overflow: auto;
   border: 1px solid var(--line-strong);
