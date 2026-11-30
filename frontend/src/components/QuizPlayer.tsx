@@ -366,7 +366,7 @@ export function QuizPlayer({
               : question.prompt}
           </h1>
 
-          {images.length > 0 && (
+          {images.length > 0 && !question.interaction && (
             <div className="question-images" aria-label="Material visual de la pregunta">
               {images.map((image, index) => (
                 <img

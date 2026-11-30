@@ -169,5 +169,5 @@ Verificar el flujo completo y explicar qué patrones puede reconocer el parser.
 ## Notas
 
 - La puntuación de reglas, si se implementa, debe llamarse confianza heurística y no probabilidad de acierto.
-- La ruta de PDF del navegador no ejecuta Python. En esta entrega recibe la nueva estructura al importar JSON generado por el CLI; no se duplicará la extracción heurística en TypeScript.
+- La ruta de PDF del navegador no ejecuta Python, por lo que implementa reglas equivalentes en TypeScript. Las reglas se prueban en ambas rutas; el OCR y la extracción desde píxeles siguen fuera de alcance.
 - La interacción por arrastre tendrá siempre alternativas accesibles de clic/toque y teclado.

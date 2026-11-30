@@ -123,7 +123,7 @@ Visual questions use `type: "hotspot"` or `type: "drag-drop"`, empty `options` a
 }
 ```
 
-Use `kind: "order"` for sequences and `kind: "match"` for matching requirements to items. For `order`, every item must appear exactly once; `match` may reuse an item. The CLI currently recognizes sequential `Step N:` lines in an ordering explanation and complete `Box N:` answers aligned with requirement bullets for matching. It does not infer missing answers, run OCR, or use an AI model; unsupported or incomplete visual questions remain visual and produce a warning. Imported JSON supports these interactions in the browser; direct browser PDF parsing continues to preserve visual questions. The CLI writes embedded images to `frontend/public/exam-assets/` and stores relative-to-public references such as `/exam-assets/q152_1.png`; the browser parser renders cropped page regions as in-memory WebP data URLs.
+Use `kind: "order"` for sequences and `kind: "match"` for matching requirements to items. For `order`, every item must appear exactly once; `match` may reuse an item. The CLI and browser parser recognize sequential `Step N:` lines in an ordering explanation and complete `Box N:` answers aligned with requirement bullets for matching. They do not infer missing answers, run OCR, or use an AI model; unsupported or incomplete questions remain visual and produce a warning. When text interaction is available, the diagram is hidden so the question is answered by placing text items. The CLI writes embedded images to `frontend/public/exam-assets/` and stores relative-to-public references such as `/exam-assets/q152_1.png`; the browser parser renders cropped page regions as in-memory WebP data URLs for questions that remain visual.
 
 ---
 

@@ -97,6 +97,10 @@ async function attachVisualImages(
   const result: Question[] = []
 
   for (const question of questions) {
+    if (question.interaction) {
+      result.push(question)
+      continue
+    }
     if (question.type !== 'hotspot' && question.type !== 'drag-drop') {
       result.push(question)
       continue

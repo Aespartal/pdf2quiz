@@ -1,5 +1,6 @@
 import type { Exam, Question } from '../domain/exam'
 import type { ParseResult } from '../domain/parseResult'
+import type { Interaction } from '../domain/question'
 import { validateExam } from '../domain/exam'
 
 const NOISE_LINE_RE =
@@ -13,8 +14,84 @@ const ANSWER_LABEL_RE = /^(?:Correct\s+Answer|Answer|Respuesta(?:\s+correcta)?)\
 const EXPLANATION_LINE_RE = /^(?:Explanation|Explicaci[oó]n|Reference|Referencia)\s*:\s*(.*)/i
 const VISUAL_TYPE_LINE_RE = /^(Hotspot\s+Question|Drag\s*(?:and|&)\s*Drop\s+Question)$/i
 const ANSWER_AREA_LINE_RE = /^Answer\s+Area\s*:?\s*$/i
+const ORDERED_STEP_LINE_RE = /^Step\s+(\d+)\s*:\s*(.+?)\s*$/i
+const MATCH_BOX_LINE_RE = /^Box\s+(\d+)\s*:\s*(.+?)\s*$/i
+const REQUIREMENT_LINE_RE = /^[-•]\s+(.+?)\s*$/
 
 type ParsedQuestion = { question: Question | null; warning?: string }
+
+function extractTextInteraction(
+  promptLines: string[],
+  explanationLines: string[],
+): Interaction | null {
+  const prompt = promptLines.join('\n')
+  const steps = explanationLines.flatMap((line) => {
+    const match = ORDERED_STEP_LINE_RE.exec(line)
+    return match ? [{ number: Number(match[1]), text: match[2].trim() }] : []
+  })
+  if (/\b(?:in sequence|correct order|arrange .*order)\b/i.test(prompt)) {
+    if (
+      steps.length >= 2 &&
+      steps.every((step, index) => step.number === index + 1)
+    ) {
+      return {
+        kind: 'order',
+        items: steps.map((step) => ({
+          id: `item-${step.number}`,
+          text: step.text,
+        })),
+        targets: steps.map((step) => ({
+          id: `position-${step.number}`,
+          label: String(step.number),
+        })),
+        correct_placements: Object.fromEntries(
+          steps.map((step) => [`position-${step.number}`, `item-${step.number}`]),
+        ),
+      }
+    }
+    return null
+  }
+
+  const requirementQuestionIndex = promptLines.findIndex((line) =>
+    /\bfor each requirement\b/i.test(line))
+  const requirementLines = requirementQuestionIndex >= 0
+    ? promptLines.slice(0, requirementQuestionIndex)
+    : promptLines
+  const requirements: string[] = []
+  for (const line of requirementLines) {
+    const match = REQUIREMENT_LINE_RE.exec(line)
+    if (match) requirements.push(match[1].trim())
+    else if (requirements.length > 0) {
+      requirements[requirements.length - 1] += ` ${line}`
+    }
+  }
+  const boxes = explanationLines.flatMap((line) => {
+    const match = MATCH_BOX_LINE_RE.exec(line)
+    return match ? [{ number: Number(match[1]), text: match[2].trim() }] : []
+  })
+  if (
+    /\bfor each requirement\b/i.test(prompt) &&
+    requirements.length >= 2 &&
+    boxes.length === requirements.length &&
+    boxes.every((box, index) => box.number === index + 1)
+  ) {
+    return {
+      kind: 'match',
+      items: boxes.map((box) => ({
+        id: `item-${box.number}`,
+        text: box.text,
+      })),
+      targets: requirements.map((label, index) => ({
+        id: `target-${index + 1}`,
+        label,
+      })),
+      correct_placements: Object.fromEntries(
+        boxes.map((box, index) => [`target-${index + 1}`, `item-${box.number}`]),
+      ),
+    }
+  }
+  return null
+}
 
 function parseQuestionBlock(index: number, number: string, block: string): ParsedQuestion {
   const lines = block.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
@@ -79,6 +156,12 @@ function parseQuestionBlock(index: number, number: string, block: string): Parse
     return { question: null }
   }
 
+  const interaction = questionType === 'drag-drop'
+    ? extractTextInteraction(promptLines, explanationLines)
+    : null
+  const warning = questionType === 'drag-drop' && !interaction
+    ? `Pregunta ${number}: no se pudo convertir a interacción textual; se conserva como pregunta visual.`
+    : undefined
   const candidate = {
     id: index,
     number,
@@ -90,6 +173,7 @@ function parseQuestionBlock(index: number, number: string, block: string): Parse
     correct_answers: correctAnswers,
     explanation: explanationLines.join('\n').trim() || null,
     images: [],
+    ...(interaction ? { interaction } : {}),
   }
   const validation = validateExam({
     title: 'Temporary',
@@ -99,7 +183,7 @@ function parseQuestionBlock(index: number, number: string, block: string): Parse
   })
 
   if (!validation.valid) return { question: null, warning: validation.errors[0] }
-  return { question: validation.exam.questions[0] }
+  return { question: validation.exam.questions[0], warning }
 }
 
 function titleFromFileName(fileName: string): string {
@@ -133,7 +217,10 @@ export function parseExamText(text: string, sourceFile: string, pages = 0): Pars
     const start = (marker.index ?? 0) + marker[0].length
     const end = markers[index + 1]?.index ?? cleanedText.length
     const parsed = parseQuestionBlock(index + 1, marker[1], cleanedText.slice(start, end))
-    if (parsed.question) questions.push(parsed.question)
+    if (parsed.question) {
+      questions.push(parsed.question)
+      if (parsed.warning) warnings.push(parsed.warning)
+    }
     else {
       warnings.push(
         parsed.warning

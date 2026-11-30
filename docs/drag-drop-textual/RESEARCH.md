@@ -69,7 +69,7 @@ Mantener `type: "drag-drop"` y añadir un campo opcional `interaction`:
 - `frontend/src/services/sessionHandoffService.ts` valida la identidad del examen y transfiere progreso mediante QR.
 - `frontend/src/components/ResultsSummary.tsx` presenta la revisión final.
 
-El campo opcional debe ser aceptado por ambos validadores. En la primera versión, la extracción enriquecida se hará en el CLI Python; el importador JSON de la app la mostrará. El parser de PDF del navegador seguirá con su comportamiento actual hasta que haya una decisión explícita de duplicar la heurística en TypeScript.
+El campo opcional debe ser aceptado por ambos validadores. La extracción enriquecida se hace tanto en el CLI Python como en el parser de PDF del navegador, con reglas equivalentes y pruebas en ambos entornos. Cuando se crea una interacción textual, no se adjunta ni muestra el recorte de imagen de esa pregunta.
 
 ## UX y accesibilidad
 
