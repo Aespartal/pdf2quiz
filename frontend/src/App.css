@@ -1331,6 +1331,40 @@ button:focus-visible {
   white-space: pre-line;
 }
 
+.question-prompt-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.question-prompt-row .quiz-prompt {
+  flex: 1;
+}
+
+.copy-button {
+  min-height: 34px;
+  flex: 0 0 auto;
+  padding: 0 10px;
+  font-size: 11px;
+  letter-spacing: normal;
+}
+
+.solution-copy-button {
+  margin-top: 16px;
+}
+
+.copy-feedback {
+  margin: 10px 0 0;
+  color: var(--accent);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.copy-feedback.is-error {
+  color: var(--danger);
+}
+
 .question-images {
   display: grid;
   gap: 12px;
@@ -1704,6 +1738,15 @@ button:focus-visible {
 }
 
 @media (max-width: 520px) {
+  .question-prompt-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .question-prompt-row .copy-button {
+    align-self: flex-start;
+  }
+
   .app-shell {
     padding: 0 18px;
   }

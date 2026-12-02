@@ -5,6 +5,7 @@ import {
   BookOpenCheck,
   Check,
   Clock3,
+  Copy,
   Eye,
   Flag,
   Languages,
@@ -19,6 +20,12 @@ import {
   translateQuestion,
   type QuestionTranslation,
 } from '../services/translationService'
+import {
+  createQuestionCopyText,
+  createQuestionSolutionCopyText,
+  isQuestionSolutionVisible,
+  type DisplayOption,
+} from '../services/questionCopyService'
 
 type QuizSession = ReturnType<typeof useQuizSession>
 
@@ -79,6 +86,10 @@ export function QuizPlayer({
   const [translationErrors, setTranslationErrors] = useState<Record<string, string>>({})
   const [translationWarnings, setTranslationWarnings] = useState<Record<string, string>>({})
   const [visibleTranslation, setVisibleTranslation] = useState<string | null>(null)
+  const [copyFeedback, setCopyFeedback] = useState<{
+    message: string
+    isError: boolean
+  } | null>(null)
   const completionHandled = useRef(false)
   const remainingSeconds = session.deadlineAt && now !== null
     ? getRemainingSeconds(
@@ -140,6 +151,10 @@ export function QuizPlayer({
     return () => window.removeEventListener('keydown', navigate)
   }, [navigateToQuestion, questionCount, questionIndex, sessionIsActive])
 
+  useEffect(() => {
+    setCopyFeedback(null)
+  }, [session.currentQuestion?.id])
+
   if (!question) {
     return (
       <main className="app-shell">
@@ -164,6 +179,36 @@ export function QuizPlayer({
   const translatedQuestion = translations[questionTranslationKey]
   const isTranslationVisible = visibleTranslation === questionTranslationKey
   const isTranslationLoading = loadingTranslations.includes(questionTranslationKey)
+  const displayCopyOptions: DisplayOption[] = displayOptions.map(
+    ({ option, originalIndex }, optionIndex) => ({
+      id: option.id,
+      label: session.shuffleOptions
+        ? String.fromCharCode(65 + optionIndex)
+        : option.id,
+      text: isTranslationVisible && translatedQuestion
+        ? translatedQuestion.optionTexts[originalIndex] ?? option.text
+        : option.text,
+    }),
+  )
+  const questionCopyText = createQuestionCopyText(
+    question,
+    isTranslationVisible && translatedQuestion
+      ? translatedQuestion.prompt
+      : question.prompt,
+    displayCopyOptions,
+  )
+  const canCopySolution = isQuestionSolutionVisible(
+    question,
+    isExamMode,
+    session.solutionRevealed,
+  )
+  const solutionCopyText = createQuestionSolutionCopyText(
+    question,
+    displayCopyOptions,
+    isTranslationVisible && translatedQuestion
+      ? translatedQuestion.explanation
+      : question.explanation,
+  )
   const continueSession = () => {
     if (session.questionIndex === session.questionCount - 1) onComplete(false)
     else session.advance()
@@ -216,6 +261,26 @@ export function QuizPlayer({
         const next = { ...current }
         delete next[questionTranslationKey]
         return next
+      })
+    }
+  }
+
+  const copyText = async (text: string, successMessage: string) => {
+    if (!navigator.clipboard?.writeText) {
+      setCopyFeedback({
+        message: 'El portapapeles no está disponible en este navegador o contexto.',
+        isError: true,
+      })
+      return
+    }
+
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopyFeedback({ message: successMessage, isError: false })
+    } catch {
+      setCopyFeedback({
+        message: 'No se pudo copiar. Comprueba los permisos del portapapeles del navegador.',
+        isError: true,
       })
     }
   }
@@ -360,11 +425,20 @@ export function QuizPlayer({
               Traducción automática para ayudar al estudio. Consulta el original si hay matices técnicos.
             </p>
           )}
-          <h1 id="question-title" className="quiz-prompt">
-            {isTranslationVisible && translatedQuestion
-              ? translatedQuestion.prompt
-              : question.prompt}
-          </h1>
+          <div className="question-prompt-row">
+            <h1 id="question-title" className="quiz-prompt">
+              {isTranslationVisible && translatedQuestion
+                ? translatedQuestion.prompt
+                : question.prompt}
+            </h1>
+            <button
+              className="secondary-button copy-button"
+              type="button"
+              onClick={() => void copyText(questionCopyText, 'Pregunta y opciones copiadas.')}
+            >
+              <Copy size={14} /> Copiar pregunta
+            </button>
+          </div>
 
           {images.length > 0 && !question.interaction && (
             <div className="question-images" aria-label="Material visual de la pregunta">
@@ -545,6 +619,25 @@ export function QuizPlayer({
                 </button>
               )}
             </div>
+          )}
+
+          {canCopySolution && (
+            <button
+              className="secondary-button copy-button solution-copy-button"
+              type="button"
+              onClick={() => void copyText(solutionCopyText, 'Respuesta y explicación copiadas.')}
+            >
+              <Copy size={14} /> Copiar respuesta y explicación
+            </button>
+          )}
+          {copyFeedback && (
+            <p
+              className={`copy-feedback${copyFeedback.isError ? ' is-error' : ''}`}
+              role={copyFeedback.isError ? 'alert' : 'status'}
+              aria-live={copyFeedback.isError ? 'assertive' : 'polite'}
+            >
+              {copyFeedback.message}
+            </p>
           )}
 
           {timeExpired && (

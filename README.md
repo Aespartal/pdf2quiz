@@ -149,6 +149,8 @@ The QR contains the compressed active session and progress in the URL fragment, 
 
 In the quiz, choose **Translate to Spanish** on a question to translate its prompt, choices and explanation in the browser using Transformers.js and the `Xenova/opus-mt-en-es` model. The original exam remains unchanged and is available at any time. Translations are cached in IndexedDB by exam/question and model version. The model files are downloaded from Hugging Face on first use; exam text is not sent to a translation server. Text embedded in question images is not translated.
 
+The question card also has separate copy buttons for the current prompt/options and, once revealed, the correct answer/explanation. Paste either into another translation tool as needed.
+
 With the parser virtual environment active, run its contract tests from the repository root:
 
 ```bash

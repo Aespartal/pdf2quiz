@@ -46,3 +46,5 @@ El QR es reutilizable y representa una copia del estado en el momento de generar
 ## Traducción EN → ES bajo demanda
 
 En el reproductor, pulsa **Traducir al español** para traducir el enunciado, las opciones y la explicación de la pregunta actual. La inferencia se ejecuta en el navegador con Transformers.js y el modelo `Xenova/opus-mt-en-es`; el examen original y las respuestas correctas no se modifican. Las traducciones se guardan en IndexedDB por examen, pregunta y versión del modelo. La primera vez se descargan los archivos del modelo desde Hugging Face, pero el texto del examen no se envía a un servicio de traducción. Los textos dentro de imágenes no se traducen.
+
+La tarjeta permite copiar por separado el enunciado con sus opciones y, una vez revelada, la respuesta correcta con su explicación para traducirlos con otra herramienta.
