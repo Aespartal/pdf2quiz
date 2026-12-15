@@ -21,6 +21,12 @@ npm run build
 - `src/hooks/`: coordinación de importación, selección de tandas y persistencia/reanudación de la sesión.
 - `src/components/`: importación, reproductor de preguntas y resumen de resultados.
 
+## Derechos de uso
+
+El proyecto no incluye exámenes de terceros ni concede permisos sobre su contenido. Importa únicamente
+PDF o JSON propios o autorizados, y no redistribuyas preguntas, explicaciones, imágenes o activos extraídos
+sin una licencia que lo permita.
+
 El contrato compartido mantiene `title`, `source_file`, `total_questions` y `questions`. Las preguntas pueden ser `single`, `multiple`, `hotspot` o `drag-drop`. Las visuales admiten opciones y respuestas vacías, pero requieren enunciado y explicación; las imágenes son opcionales.
 
 El CLI guarda las imágenes incrustadas en `public/exam-assets/` y las referencia desde el JSON sin base64. El importador del navegador conserva recortes de las páginas como imágenes WebP en memoria. Para Hotspot y Drag & Drop, el reproductor permite revelar la explicación y autoevaluar la respuesta. Al iniciar una sesión se puede elegir modo práctica o examen, tamaño personalizado y, para los simulacros, un límite opcional de hasta 600 minutos. El temporizador usa una fecha límite persistida para conservar el tiempo real al reanudar y entrega automáticamente el simulacro cuando se agota; las preguntas restantes se añaden al repaso. El progreso por examen y las sesiones activas se guardan en `localStorage`; la caché del último examen usa IndexedDB para admitir la reanudación sin límites pequeños de almacenamiento.
@@ -36,6 +42,8 @@ Después de desplegar cambios en las reglas de análisis, vuelve a importar el P
 El worker de PDF.js se empaqueta como recurso de Vite y se carga solo al importar un PDF. La configuración de `base: './'` genera rutas relativas para facilitar despliegues bajo una subruta, como GitHub Pages.
 
 La importación desde carpeta usa `webkitdirectory`; si el navegador no ofrece ese selector, se pueden elegir varios archivos PDF o JSON. El parser admite PDFs con texto seleccionable en formatos VCE/PassLeader; los PDF escaneados requieren OCR y no se convierten.
+La pantalla de importación explica cuándo usar un archivo o una carpeta. Después de importar, el plan permite elegir origen, tamaño de tanda, modo práctica/examen y temporizador.
+Antes del análisis, la aplicación exige confirmar que el usuario tiene permiso para usar el archivo. Los PDF se limitan a 50 MB y 1000 páginas; los JSON se limitan a 10 MB. También se verifican la firma PDF, la sintaxis JSON y la integridad estructural del examen, incluidos IDs duplicados y referencias a opciones inexistentes.
 
 ## Transferir una sesión al móvil
 

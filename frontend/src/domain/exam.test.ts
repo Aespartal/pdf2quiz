@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { validateExam } from './exam'
+import {
+  normalizeCachedExamTitle,
+  validateExam,
+} from './exam'
 
 const validExam = {
   title: 'Sample Exam',
@@ -20,14 +23,74 @@ const validExam = {
 }
 
 describe('validateExam', () => {
+  it('normalizes a cached acronym title without changing a custom title', () => {
+    expect(normalizeCachedExamTitle({
+      ...validExam,
+      title: 'Gh 300',
+      source_file: 'GH-300.pdf',
+    })).toBe('GH-300')
+    expect(normalizeCachedExamTitle({
+      ...validExam,
+      title: 'Mi examen personalizado',
+      source_file: 'GH-300.pdf',
+    })).toBe('Mi examen personalizado')
+  })
   it('accepts a valid exam and supplies model defaults', () => {
     const result = validateExam(validExam)
 
     expect(result.valid).toBe(true)
     if (result.valid) {
+      expect(result.exam.schemaVersion).toBe(1)
       expect(result.exam.questions[0].type).toBe('single')
       expect(result.exam.questions[0].explanation).toBeNull()
       expect(result.exam.questions[0].images).toEqual([])
+    }
+  })
+
+  it('rejects inconsistent totals and duplicate question identifiers', () => {
+    const duplicateQuestion = validExam.questions[0]
+    const result = validateExam({
+      ...validExam,
+      total_questions: 2,
+      questions: [duplicateQuestion, duplicateQuestion],
+    })
+
+    expect(result.valid).toBe(false)
+    if (!result.valid) {
+      expect(result.errors).toContain('Pregunta 2: el id 1 está duplicado.')
+      expect(result.errors).toContain('Pregunta 2: el número 1 está duplicado.')
+    }
+  })
+
+  it('rejects an unsupported future schema version', () => {
+    const result = validateExam({
+      ...validExam,
+      schemaVersion: 2,
+    })
+
+    expect(result.valid).toBe(false)
+    if (!result.valid) {
+      expect(result.errors).toContain('schemaVersion no es compatible. Se admite la versión 1.')
+    }
+  })
+
+  it('rejects duplicate option IDs and correct answers', () => {
+    const result = validateExam({
+      ...validExam,
+      questions: [{
+        ...validExam.questions[0],
+        options: [
+          { id: 'A', text: 'First answer' },
+          { id: 'A', text: 'Duplicate ID' },
+        ],
+        correct_answers: ['A', 'A'],
+      }],
+    })
+
+    expect(result.valid).toBe(false)
+    if (!result.valid) {
+      expect(result.errors).toContain('Pregunta 1: el id de opción A está duplicado.')
+      expect(result.errors).toContain('Pregunta 1: correct_answers contiene respuestas duplicadas.')
     }
   })
 

@@ -30,6 +30,35 @@ const exam: Exam = {
 }
 
 describe('daily study planning', () => {
+  it('applies search cumulatively to the selected group', () => {
+    expect(
+      selectDailyQuestionIds(
+        exam,
+        createEmptyExamProgress(exam.source_file),
+        'all',
+        'all',
+        'Question 3',
+      ),
+    ).toEqual([3])
+  })
+  it('ignores accents and capitalization in search terms', () => {
+    const accentedExam = {
+      ...exam,
+      questions: exam.questions.map((question, index) => index === 0
+        ? { ...question, prompt: 'Configuración de seguridad' }
+        : question),
+    }
+
+    expect(
+      selectDailyQuestionIds(
+        accentedExam,
+        createEmptyExamProgress(accentedExam.source_file),
+        'all',
+        'all',
+        'SEGURIDAD',
+      ),
+    ).toEqual([1])
+  })
   it('selects only unseen questions and caps the batch size', () => {
     const progress = {
       ...createEmptyExamProgress(exam.source_file),

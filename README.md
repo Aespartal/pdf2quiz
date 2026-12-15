@@ -18,6 +18,19 @@ Convert IT certification exam PDFs (VCE / PassLeader formats) into an interactiv
 - **On-demand EN→ES Translation:** Translate question text in the browser when needed, while keeping the original exam and answer IDs unchanged.
 - **Local Phone Handoff:** Generate a QR link containing a compressed copy of the active session and its progress. Nothing is uploaded; the receiving device must have the same exam imported.
 
+## Import schema
+
+Exported JSON includes `schemaVersion: 1` at the exam root. JSON without this field remains accepted as
+the legacy format and is normalized to version 1. A newer or unsupported version is rejected instead of
+being interpreted by an incompatible parser.
+
+## Rights and responsible use
+
+The application processes files locally, but it does not grant rights to copy or redistribute exam content.
+Only import PDFs or JSON files that you own or are authorized to use, and do not publish question sets,
+explanations, images or extracted assets unless their license permits it. The repository does not include
+a bundled exam PDF or dumped PassLeader exam data.
+
 ---
 
 ## Project Structure
@@ -83,7 +96,7 @@ Both the Python CLI and the browser parser produce the exact same validated JSON
 ```json
 {
   "title": "Gh 300",
-  "source_file": "GH-300.pdf",
+  "source_file": "examen-propio.pdf",
   "total_questions": 188,
   "questions": [
     {

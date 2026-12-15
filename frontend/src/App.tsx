@@ -44,7 +44,6 @@ function App() {
     selectCandidate,
     reset,
     restoredExam,
-    isRestoringLastExam,
     cacheError,
   } = useExamLoader()
   const [selectedExam, setSelectedExam] = useState<Exam | null>(null)
@@ -130,15 +129,6 @@ function App() {
       cancelled = true
     }
   }, [activeExam, handoff, handoffCode, importHandoffProgress, progressReady])
-
-  if (isRestoringLastExam) {
-    return (
-      <main className="app-shell restore-state" aria-live="polite">
-        <p className="card-kicker">REANUDANDO</p>
-        <h1>Recuperando tu examen guardado…</h1>
-      </main>
-    )
-  }
 
   if (
     handoff.status === 'decoding' ||

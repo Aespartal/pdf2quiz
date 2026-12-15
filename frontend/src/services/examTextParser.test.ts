@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { parseExamText } from './examTextParser'
+import { parseExamText, titleFromFileName } from './examTextParser'
 
 describe('parseExamText', () => {
+  it('preserves short alphanumeric codes when formatting titles', () => {
+    expect(titleFromFileName('GH-300.pdf')).toBe('GH-300')
+  })
   it('parses options, multiple answers and explanation while removing page noise', () => {
     const text = [
       'Pass Leader practice test',
@@ -45,6 +48,10 @@ describe('parseExamText', () => {
     if (!result.success) {
       expect(result.error.code).toBe('NO_QUESTIONS')
       expect(result.error.message).toContain('texto seleccionable')
+      expect(result.diagnostics).toContainEqual(expect.objectContaining({
+        severity: 'error',
+        code: 'NO_QUESTION_MARKERS',
+      }))
     }
   })
 

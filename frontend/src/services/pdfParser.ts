@@ -7,6 +7,7 @@ import {
   type PositionedTextItem,
   type ReconstructedTextLine,
 } from './pdfTextLayout'
+import { MAX_PDF_PAGES } from './importValidation'
 
 type PdfContentItem = Awaited<ReturnType<PDFPageProxy['getTextContent']>>['items'][number]
 type PdfTextItem = Extract<PdfContentItem, { str: string }>
@@ -155,6 +156,22 @@ export async function parsePdfFile(
     const data = new Uint8Array(await file.arrayBuffer())
     loadingTask = getDocument({ data })
     const document = await loadingTask.promise
+    if (document.numPages > MAX_PDF_PAGES) {
+      const message = `El PDF contiene ${document.numPages} páginas y supera el límite de ${MAX_PDF_PAGES}. Divide el examen en archivos más pequeños.`
+      return {
+        success: false,
+        error: {
+          code: 'INVALID_DOCUMENT',
+          message,
+        },
+        warnings: [],
+        diagnostics: [{
+          severity: 'error',
+          code: 'PAGE_LIMIT_EXCEEDED',
+          message,
+        }],
+      }
+    }
     for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber += 1) {
       const page = await document.getPage(pageNumber)
       const content = await page.getTextContent()
@@ -178,13 +195,19 @@ export async function parsePdfFile(
       warnings,
     }
   } catch {
+    const message = `No se pudo leer ${file.name}. Comprueba que sea un PDF válido, no esté protegido y contenga texto seleccionable.`
     return {
       success: false,
       error: {
         code: 'INVALID_DOCUMENT',
-        message: `No se pudo leer ${file.name}. Comprueba que sea un PDF válido, no esté protegido y contenga texto seleccionable.`,
+        message,
       },
       warnings: [],
+      diagnostics: [{
+        severity: 'error',
+        code: 'INVALID_DOCUMENT',
+        message,
+      }],
     }
   } finally {
     pages.forEach(({ page }) => page.cleanup())

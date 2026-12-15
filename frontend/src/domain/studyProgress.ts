@@ -126,7 +126,12 @@ export function selectDailyQuestionIds(
       if (source === 'search') {
         return searchQuery.trim().length > 0 && questionMatchesSearch(question, searchQuery)
       }
+      if (source === 'all') return true
       return true
+    })
+    .filter((question) => {
+      if (source === 'search') return true
+      return searchQuery.trim().length === 0 || questionMatchesSearch(question, searchQuery)
     })
     .map((question, index) => ({ id: question.id, index }))
     .sort((left, right) => {
@@ -144,7 +149,14 @@ export function selectDailyQuestionIds(
     : eligible.slice(0, Math.max(0, Math.floor(size)))
 }
 
-function questionMatchesSearch(
+export function normalizeSearchText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase()
+}
+
+export function questionMatchesSearch(
   question: Exam['questions'][number],
   query: string,
 ): boolean {
@@ -152,8 +164,10 @@ function questionMatchesSearch(
     question.prompt,
     ...question.options.map((option) => option.text),
     question.explanation ?? '',
-  ].join(' ').toLocaleLowerCase()
-  return searchableText.includes(query.trim().toLocaleLowerCase())
+  ].join(' ')
+  const normalizedQuery = normalizeSearchText(query)
+  return normalizedQuery.length > 0 &&
+    normalizeSearchText(searchableText).includes(normalizedQuery)
 }
 
 export function markQuestionSeen(progress: ExamProgress, questionId: number): ExamProgress {

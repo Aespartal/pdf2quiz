@@ -1,17 +1,23 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Exam } from '../domain/exam'
-import type { ParseProgress, ParseStats } from '../domain/parseResult'
+import type { ParseDiagnostic, ParseProgress, ParseStats } from '../domain/parseResult'
 import { parsePdfFile } from '../services/pdfParser'
 import { readLastExam, saveLastExam } from '../services/storageService'
 import { validateExam } from '../domain/exam'
+import {
+  validateImportFile,
+  validatePdfSignature,
+} from '../services/importValidation'
 
 export type ExamCandidate = {
   id: string
   fileName: string
   format: 'PDF' | 'JSON'
+  sizeBytes: number
   exam: Exam
   stats?: ParseStats
   warnings: string[]
+  diagnostics: ParseDiagnostic[]
 }
 
 export type ExamLoaderState =
@@ -85,9 +91,20 @@ export function useExamLoader() {
         fileCount: files.length,
       })
 
+      const basicValidation = validateImportFile(file)
+      if (!basicValidation.valid) {
+        errors.push(basicValidation.message)
+        continue
+      }
+
       if (/\.json$/i.test(file.name)) {
         try {
-          const parsed: unknown = JSON.parse(await file.text())
+          const text = await file.text()
+          if (!text.trim()) {
+            errors.push(`${file.name}: el JSON está vacío.`)
+            continue
+          }
+          const parsed: unknown = JSON.parse(text)
           const validation = validateExam(parsed)
           if (!validation.valid) {
             errors.push(`${file.name}: ${validation.errors[0]}`)
@@ -96,13 +113,25 @@ export function useExamLoader() {
               id: `${index}-${file.name}`,
               fileName: file.name,
               format: 'JSON',
+              sizeBytes: file.size,
               exam: validation.exam,
               warnings: [],
+              diagnostics: [],
             })
           }
-        } catch {
+        } catch (error) {
+          if (error instanceof SyntaxError) {
+            errors.push(`${file.name}: el JSON contiene un error de sintaxis.`)
+            continue
+          }
           errors.push(`${file.name}: no se pudo leer. Comprueba que el JSON tenga un formato válido.`)
         }
+        continue
+      }
+
+      const signatureValidation = await validatePdfSignature(file)
+      if (!signatureValidation.valid) {
+        errors.push(signatureValidation.message)
         continue
       }
 
@@ -122,9 +151,11 @@ export function useExamLoader() {
           id: `${index}-${file.name}`,
           fileName: file.name,
           format: 'PDF',
+          sizeBytes: file.size,
           exam: result.exam,
           stats: result.stats,
           warnings: result.warnings,
+          diagnostics: result.diagnostics,
         })
       }
     }

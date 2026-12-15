@@ -1,4 +1,4 @@
-import type { Exam, Question } from '../domain/exam'
+import { formatExamTitleFromSource, type Exam, type Question } from '../domain/exam'
 import type { ParseResult } from '../domain/parseResult'
 import type { Interaction } from '../domain/question'
 import { validateExam } from '../domain/exam'
@@ -186,12 +186,8 @@ function parseQuestionBlock(index: number, number: string, block: string): Parse
   return { question: validation.exam.questions[0], warning }
 }
 
-function titleFromFileName(fileName: string): string {
-  const stem = fileName.replace(/\.[^.]+$/, '')
-  return stem
-    .toLowerCase()
-    .replace(/[_-]+/g, ' ')
-    .replace(/\b\w/g, (letter) => letter.toUpperCase())
+export function titleFromFileName(fileName: string): string {
+  return formatExamTitleFromSource(fileName)
 }
 
 export function parseExamText(text: string, sourceFile: string, pages = 0): ParseResult {
@@ -201,13 +197,19 @@ export function parseExamText(text: string, sourceFile: string, pages = 0): Pars
     .join('\n')
   const markers = [...cleanedText.matchAll(QUESTION_SPLIT_RE)]
   if (markers.length === 0) {
+    const message = 'No se encontraron preguntas. Comprueba que el PDF contiene texto seleccionable.'
     return {
       success: false,
       error: {
         code: 'NO_QUESTIONS',
-        message: 'No se encontraron preguntas. Comprueba que el PDF contiene texto seleccionable.',
+        message,
       },
       warnings: [],
+      diagnostics: [{
+        severity: 'error',
+        code: 'NO_QUESTION_MARKERS',
+        message,
+      }],
     }
   }
 
@@ -231,13 +233,26 @@ export function parseExamText(text: string, sourceFile: string, pages = 0): Pars
   })
 
   if (questions.length === 0) {
+    const message = 'Se encontró texto de preguntas, pero ninguna pudo validarse. Revisa el formato del PDF.'
     return {
       success: false,
       error: {
         code: 'NO_QUESTIONS',
-        message: 'Se encontró texto de preguntas, pero ninguna pudo validarse. Revisa el formato del PDF.',
+        message,
       },
       warnings,
+      diagnostics: [
+        {
+          severity: 'error',
+          code: 'NO_VALID_QUESTIONS',
+          message,
+        },
+        ...warnings.map((warning): import('../domain/parseResult').ParseDiagnostic => ({
+          severity: 'warning',
+          code: 'SKIPPED_BLOCK',
+          message: warning,
+        })),
+      ],
     }
   }
 
@@ -257,5 +272,13 @@ export function parseExamText(text: string, sourceFile: string, pages = 0): Pars
       skippedBlocks: markers.length - questions.length,
     },
     warnings,
+    diagnostics: warnings.map((warning): import('../domain/parseResult').ParseDiagnostic => ({
+      severity: 'warning',
+      code: warning.includes('no se pudo convertir')
+        ? 'AMBIGUOUS_INTERACTION'
+        : 'SKIPPED_BLOCK',
+      message: warning,
+      questionNumber: /\bPregunta\s+(\d+)/i.exec(warning)?.[1],
+    })),
   }
 }

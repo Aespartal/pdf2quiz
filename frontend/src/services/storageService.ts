@@ -1,5 +1,9 @@
 import type { Exam } from '../domain/exam'
-import { validateExam } from '../domain/exam'
+import {
+  EXAM_SCHEMA_VERSION,
+  normalizeCachedExamTitle,
+  validateExam,
+} from '../domain/exam'
 import type { QuizAnswer } from '../domain/quiz'
 import {
   createEmptyExamProgress,
@@ -20,6 +24,7 @@ const EXAM_PROGRESS_KEY = 'pdf2quiz.examProgress.v1'
 const EXAM_CACHE_DATABASE = 'pdf2quiz-exam-cache'
 const EXAM_CACHE_STORE = 'exams'
 const LAST_EXAM_KEY = 'last'
+const EXAM_TITLE_KEY = 'pdf2quiz.examTitles'
 
 type StoredExamProgress = {
   version: 1
@@ -29,6 +34,7 @@ type StoredExamProgress = {
 
 type CachedExam = {
   key: string
+  schemaVersion: number
   exam: Exam
   updatedAt: string
 }
@@ -50,7 +56,7 @@ function readStoredProgress(): StoredExamProgress {
   }
   if (
     !isRecord(value) ||
-    value.version !== 1 ||
+    (value.version !== undefined && value.version !== 1) ||
     !isRecord(value.exams) ||
     !Array.isArray(value.legacyImported) ||
     value.legacyImported.some((source) => typeof source !== 'string')
@@ -255,6 +261,7 @@ export async function saveLastExam(exam: Exam): Promise<void> {
     const transaction = database.transaction(EXAM_CACHE_STORE, 'readwrite')
     transaction.objectStore(EXAM_CACHE_STORE).put({
       key: LAST_EXAM_KEY,
+      schemaVersion: EXAM_SCHEMA_VERSION,
       exam,
       updatedAt: new Date().toISOString(),
     } satisfies CachedExam)
@@ -287,11 +294,51 @@ export async function readLastExam(): Promise<Exam | null> {
 
   if (stored === undefined) return null
   if (!isRecord(stored)) throw new Error('El examen guardado tiene un formato no válido.')
+  if (
+    stored.schemaVersion !== undefined &&
+    (typeof stored.schemaVersion !== 'number' ||
+      stored.schemaVersion !== EXAM_SCHEMA_VERSION)
+  ) {
+    throw new Error(`La caché usa un esquema no compatible. Se requiere la versión ${EXAM_SCHEMA_VERSION}.`)
+  }
   const validation = validateExam(stored.exam)
   if (!validation.valid) {
     throw new Error(`El examen guardado no es válido: ${validation.errors[0]}`)
   }
-  return validation.exam
+  const customTitle = readExamTitle(validation.exam)
+  return customTitle
+    ? { ...validation.exam, title: customTitle }
+    : { ...validation.exam, title: normalizeCachedExamTitle(validation.exam) }
+}
+
+export function readExamTitle(exam: Exam): string | null {
+  try {
+    const stored = localStorage.getItem(EXAM_TITLE_KEY)
+    if (!stored) return null
+    const titles = JSON.parse(stored) as unknown
+    if (!isRecord(titles)) return null
+    const title = titles[progressKey(exam.source_file)]
+    return typeof title === 'string' && title.trim().length > 0 ? title.trim() : null
+  } catch {
+    return null
+  }
+}
+
+export function saveExamTitle(exam: Exam, title: string): void {
+  const normalized = title.trim()
+  if (!normalized) throw new Error('El título no puede estar vacío.')
+  let titles: Record<string, unknown> = {}
+  try {
+    const stored = localStorage.getItem(EXAM_TITLE_KEY)
+    const parsed = stored ? JSON.parse(stored) as unknown : {}
+    if (isRecord(parsed)) titles = parsed
+  } catch {
+    titles = {}
+  }
+  localStorage.setItem(EXAM_TITLE_KEY, JSON.stringify({
+    ...titles,
+    [progressKey(exam.source_file)]: normalized,
+  }))
 }
 
 function isFailedQuestion(value: unknown): value is FailedQuestion {
